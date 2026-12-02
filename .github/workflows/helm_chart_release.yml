@@ -88,7 +88,9 @@ jobs:
         id: prev_chart
         run: |
           # Match only chart tags, so the notes cover everything since the last chart.
-          echo "tag=$(git describe --tags --abbrev=0 --match 'seaweedfs-operator-*')" >> $GITHUB_OUTPUT
+          # A separate assignment, so a failed lookup fails the step instead of passing an empty tag.
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'seaweedfs-operator-*')
+          echo "tag=$PREV_TAG" >> $GITHUB_OUTPUT
 
       - name: Upload chart to release
         uses: softprops/action-gh-release@v3

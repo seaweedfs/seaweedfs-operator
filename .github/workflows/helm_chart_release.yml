@@ -63,6 +63,15 @@ jobs:
       - name: Checkout branch
         run: git checkout master
 
+      # Runs before the version commit is pushed, so a failed lookup stops the release cleanly.
+      - name: Find previous chart release
+        id: prev_chart
+        run: |
+          # Match only chart tags, so the notes cover everything since the last chart.
+          # A separate assignment, so a failed lookup fails the step instead of passing an empty tag.
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'seaweedfs-operator-*')
+          echo "tag=$PREV_TAG" >> $GITHUB_OUTPUT
+
       - name: Commit Chart.yaml changes
         run: |
           git add deploy/helm/Chart.yaml
@@ -83,14 +92,6 @@ jobs:
       - name: Package Helm chart
         run: |
           helm package deploy/helm -d .cr-release-packages
-
-      - name: Find previous chart release
-        id: prev_chart
-        run: |
-          # Match only chart tags, so the notes cover everything since the last chart.
-          # A separate assignment, so a failed lookup fails the step instead of passing an empty tag.
-          PREV_TAG=$(git describe --tags --abbrev=0 --match 'seaweedfs-operator-*')
-          echo "tag=$PREV_TAG" >> $GITHUB_OUTPUT
 
       - name: Upload chart to release
         uses: softprops/action-gh-release@v3

@@ -154,6 +154,10 @@ jobs:
             exit 1
           fi
 
+          # Start the generated notes at the previous operator tag; the
+          # seaweedfs-operator-* chart tags would otherwise be picked as the base.
+          PREV_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*')
+
           git add -A
           git commit -m "${TAG}"
           git push origin master
@@ -172,10 +176,6 @@ jobs:
             NOTES="${NOTES}"$'\n\n'"SeaweedFS dependency: \`${SEAWEEDFS_OLD}\` → \`${SEAWEEDFS_NEW}\`"
             NOTES="${NOTES}"$'\n'"https://github.com/seaweedfs/seaweedfs/compare/${OLD_COMMIT}...${NEW_COMMIT}"
           fi
-
-          # Start the generated notes at the previous operator tag; the
-          # seaweedfs-operator-* chart tags would otherwise be picked as the base.
-          PREV_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*' "${TAG}^")
 
           # Reuse the tag just pushed (--verify-tag) and publish the release.
           gh release create "$TAG" \

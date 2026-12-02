@@ -154,6 +154,10 @@ jobs:
             exit 1
           fi
 
+          # Start the generated notes at the previous operator tag; the
+          # seaweedfs-operator-* chart tags would otherwise be picked as the base.
+          PREV_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*')
+
           git add -A
           git commit -m "${TAG}"
           git push origin master
@@ -177,6 +181,8 @@ jobs:
           gh release create "$TAG" \
             --title "$TAG" \
             --notes "$NOTES" \
+            --generate-notes \
+            --notes-start-tag "$PREV_TAG" \
             --verify-tag
 
       - name: Dry run summary

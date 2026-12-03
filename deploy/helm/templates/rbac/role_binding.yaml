@@ -1,6 +1,6 @@
 {{- if .Values.rbac.create }}
 {{- $watch := include "seaweedfs-operator.watchNamespaces" . }}
-{{- if $watch }}
+{{- if and $watch (not .Values.rbac.namespacedRulesAsClusterRole) }}
 {{- range $ns := splitList "," $watch }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

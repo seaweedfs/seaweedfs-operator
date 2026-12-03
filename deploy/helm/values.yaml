@@ -38,6 +38,14 @@ rbac:
   # must reconcile CRs across namespaces (or all of them). Cannot be combined
   # with `watchNamespaces`.
   clusterWide: false
+  # -- Render the manager's namespaced rules once, as a ClusterRole named
+  # `<fullname>-manager-namespaced-role`, and create no Role or RoleBinding in
+  # the watched namespaces, so the release can be installed before they exist.
+  # Each watched namespace then needs a RoleBinding to that ClusterRole for the
+  # operator's ServiceAccount, created by whoever owns the namespace (the install
+  # notes print it); until every one exists the manager cannot sync its caches
+  # and does not start reconciling. Cannot be combined with `rbac.clusterWide`.
+  namespacedRulesAsClusterRole: false
   serviceAccount:
     # -- Specifies whether a service account should be created
     create: true

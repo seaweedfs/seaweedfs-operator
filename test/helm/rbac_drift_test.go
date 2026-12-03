@@ -505,6 +505,59 @@ func TestHelmDefaultScopesManagerRole(t *testing.T) {
 			t.Errorf("watchNamespaces and rbac.clusterWide together must fail the render, so the two cannot disagree")
 		}
 	})
+
+	t.Run("namespacedRulesAsClusterRole", func(t *testing.T) {
+		rendered := helmRender(t, chartDir,
+			"--set", "rbac.namespacedRulesAsClusterRole=true", "--set", "watchNamespaces={a,b}")
+		if !bytes.Contains(rendered, []byte("--watch-namespaces=a,b")) {
+			t.Errorf("rbac.namespacedRulesAsClusterRole=true no longer passes the watch list to the manager")
+		}
+		if got := bytes.Count(rendered, []byte("key: kubernetes.io/metadata.name")); got != 3 {
+			t.Errorf("rbac.namespacedRulesAsClusterRole=true scopes %d webhooks to the watch list, want 3", got)
+		}
+
+		namespacedRole := "drift-test-seaweedfs-operator-manager-namespaced-role"
+		var namespacedRules []rbacv1.PolicyRule
+		dec := yaml.NewYAMLOrJSONDecoder(bytes.NewReader(rendered), 4096)
+		for {
+			var doc struct {
+				Kind     string `json:"kind"`
+				Metadata struct {
+					Name      string `json:"name"`
+					Namespace string `json:"namespace"`
+				} `json:"metadata"`
+				Rules   []rbacv1.PolicyRule `json:"rules"`
+				RoleRef rbacv1.RoleRef      `json:"roleRef"`
+			}
+			if err := dec.Decode(&doc); err != nil {
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				continue
+			}
+			if doc.Metadata.Namespace == "a" || doc.Metadata.Namespace == "b" {
+				t.Errorf("%s/%s is rendered into watched namespace %q; those are left to their owners", doc.Kind, doc.Metadata.Name, doc.Metadata.Namespace)
+			}
+			if doc.Kind == "ClusterRole" && doc.Metadata.Name == namespacedRole {
+				namespacedRules = append(namespacedRules, doc.Rules...)
+			}
+			if (doc.Kind == "ClusterRoleBinding" || doc.Kind == "RoleBinding") && doc.RoleRef.Name == namespacedRole {
+				t.Errorf("%s/%s binds %s; only the namespace owners' RoleBindings may", doc.Kind, doc.Metadata.Name, namespacedRole)
+			}
+		}
+		if !flattenRules(namespacedRules)[secretsWrite] {
+			t.Errorf("no ClusterRole named %q grants %s", namespacedRole, secretsWrite)
+		}
+	})
+
+	t.Run("namespacedRulesAsClusterRoleExcludesClusterWide", func(t *testing.T) {
+		requireHelm(t)
+		cmd := exec.Command("helm", "template", "drift-test", chartDir, "--namespace", "default",
+			"--set", "rbac.clusterWide=true", "--set", "rbac.namespacedRulesAsClusterRole=true")
+		if err := cmd.Run(); err == nil {
+			t.Errorf("rbac.namespacedRulesAsClusterRole and rbac.clusterWide together must fail the render")
+		}
+	})
 }
 
 func requireHelm(t *testing.T) {

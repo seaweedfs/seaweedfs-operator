@@ -57,6 +57,13 @@ behaviour.** With the new default, CRs outside the release namespace are neither
 watched nor reconciled. On `helm upgrade` the release's `ClusterRoleBinding` is
 replaced by namespaced bindings; nothing else needs cleaning up.
 
+When the watched namespaces are created after the operator (for example by
+later GitOps releases), set `rbac.namespacedRulesAsClusterRole: true`: the
+chart renders the namespaced rules once as the ClusterRole
+`<fullname>-manager-namespaced-role` and creates nothing in the watched
+namespaces. Each namespace owner then adds a `RoleBinding` to that ClusterRole
+for the operator's ServiceAccount; the install notes print one per namespace.
+
 #### Upgrading from chart versions <= 0.1.14
 
 Starting in chart version 0.1.15, the `seaweeds.seaweed.seaweedfs.com` CRD is shipped as a templated resource instead of living in `crds/`. This lets `helm upgrade` actually update it — the `crds/` directory is install-only in Helm 3.

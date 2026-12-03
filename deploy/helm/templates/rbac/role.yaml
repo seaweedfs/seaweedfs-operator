@@ -1,6 +1,19 @@
 {{- if .Values.rbac.create }}
 {{- $watch := include "seaweedfs-operator.watchNamespaces" . }}
+{{- if and .Values.rbac.namespacedRulesAsClusterRole .Values.rbac.clusterWide }}
+{{- fail "set either rbac.namespacedRulesAsClusterRole or rbac.clusterWide, not both: the first leaves each watched namespace to bind the rules, the second grants them everywhere" }}
+{{- end }}
 {{- if $watch }}
+{{- if .Values.rbac.namespacedRulesAsClusterRole }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  name: {{ include "seaweedfs-operator.fullname" . }}-manager-namespaced-role
+rules:
+{{ include "seaweedfs-operator.managerNamespacedRules" . }}
+{{- else }}
 {{- range $ns := splitList "," $watch }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -11,6 +24,7 @@ metadata:
   namespace: {{ $ns }}
 rules:
 {{ include "seaweedfs-operator.managerNamespacedRules" $ }}
+{{- end }}
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

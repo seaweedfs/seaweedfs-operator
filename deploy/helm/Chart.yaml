@@ -2,7 +2,7 @@ apiVersion: v2
 name: seaweedfs-operator
 description: A Helm chart for the seaweedfs-operator
 type: application
-version: 0.2.1
+version: 0.2.2
 appVersion: "1.0.49"
 sources:
   - https://github.com/seaweedfs/seaweedfs-operator

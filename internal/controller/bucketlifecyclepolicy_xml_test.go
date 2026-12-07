@@ -131,9 +131,15 @@ func TestLifecycleConfigEqual(t *testing.T) {
 	}
 
 	// A semantically identical config with different formatting must compare equal.
-	formatted := []byte("<LifecycleConfiguration>\n  <Rule>\n    <ID>r1</ID>\n    <Status>Enabled</Status>\n    <Prefix>logs/</Prefix>\n    <Expiration><Days>30</Days></Expiration>\n  </Rule>\n</LifecycleConfiguration>")
+	formatted := []byte("<LifecycleConfiguration>\n  <Rule>\n    <ID>r1</ID>\n    <Status>Enabled</Status>\n    <Filter>\n      <Prefix>logs/</Prefix>\n    </Filter>\n    <Expiration><Days>30</Days></Expiration>\n  </Rule>\n</LifecycleConfiguration>")
 	if !lifecycleConfigEqual(formatted, desired) {
 		t.Error("semantically equal configs should compare equal")
+	}
+
+	// The same rule written with the deprecated rule-level Prefix is rewritten.
+	legacy := []byte("<LifecycleConfiguration><Rule><ID>r1</ID><Status>Enabled</Status><Prefix>logs/</Prefix><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>")
+	if lifecycleConfigEqual(legacy, desired) {
+		t.Error("rule-level Prefix config should compare unequal")
 	}
 
 	changed, err := buildLifecycleXML([]seaweedv1.BucketLifecycleRule{{

@@ -38,10 +38,14 @@ type lifecycleConfiguration struct {
 type lifecycleRule struct {
 	ID                             string                      `xml:"ID,omitempty"`
 	Status                         string                      `xml:"Status"`
-	Prefix                         string                      `xml:"Prefix"`
+	Filter                         lifecycleFilter             `xml:"Filter"`
 	Expiration                     *lifecycleExpiration        `xml:"Expiration,omitempty"`
 	NoncurrentVersionExpiration    *lifecycleNoncurrentVersion `xml:"NoncurrentVersionExpiration,omitempty"`
 	AbortIncompleteMultipartUpload *lifecycleAbortMultipart    `xml:"AbortIncompleteMultipartUpload,omitempty"`
+}
+
+type lifecycleFilter struct {
+	Prefix string `xml:"Prefix"`
 }
 
 type lifecycleExpiration struct {
@@ -67,7 +71,7 @@ func buildLifecycleXML(rules []seaweedv1.BucketLifecycleRule) ([]byte, error) {
 	cfg := lifecycleConfiguration{Rules: make([]lifecycleRule, 0, len(rules))}
 	for i := range rules {
 		r := &rules[i]
-		out := lifecycleRule{ID: r.ID, Status: string(r.Status), Prefix: r.Prefix}
+		out := lifecycleRule{ID: r.ID, Status: string(r.Status), Filter: lifecycleFilter{Prefix: r.Prefix}}
 		if r.Expiration != nil {
 			out.Expiration = &lifecycleExpiration{
 				Days:                      r.Expiration.Days,

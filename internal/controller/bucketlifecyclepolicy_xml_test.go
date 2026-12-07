@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/seaweedfs/seaweedfs/weed/s3api/lifecycle_xml"
@@ -76,6 +77,37 @@ func TestBuildLifecycleXMLRoundTrip(t *testing.T) {
 	}
 	if parsed[2].Status != "Disabled" || parsed[2].NoncurrentVersionExpirationDays != 30 || parsed[2].NewerNoncurrentVersions != 3 {
 		t.Errorf("rule 2 mismatch: %+v", parsed[2])
+	}
+}
+
+func TestBuildLifecycleXMLPrefixInFilter(t *testing.T) {
+	out, err := buildLifecycleXML([]seaweedv1.BucketLifecycleRule{
+		{
+			ID:         "scoped",
+			Prefix:     "usr",
+			Status:     seaweedv1.BucketLifecycleRuleEnabled,
+			Expiration: &seaweedv1.BucketLifecycleExpiration{Days: 7},
+		},
+		{
+			ID:         "whole-bucket",
+			Status:     seaweedv1.BucketLifecycleRuleEnabled,
+			Expiration: &seaweedv1.BucketLifecycleExpiration{Days: 30},
+		},
+	})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	got := string(out)
+	for _, want := range []string{
+		"<ID>scoped</ID><Status>Enabled</Status><Filter><Prefix>usr</Prefix></Filter>",
+		"<ID>whole-bucket</ID><Status>Enabled</Status><Filter><Prefix></Prefix></Filter>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "</Status><Prefix>") {
+		t.Errorf("rule-level Prefix rendered: %s", got)
 	}
 }
 

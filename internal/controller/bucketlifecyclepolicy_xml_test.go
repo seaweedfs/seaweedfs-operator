@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/seaweedfs/seaweedfs/weed/s3api/lifecycle_xml"
@@ -79,6 +80,37 @@ func TestBuildLifecycleXMLRoundTrip(t *testing.T) {
 	}
 }
 
+func TestBuildLifecycleXMLPrefixInFilter(t *testing.T) {
+	out, err := buildLifecycleXML([]seaweedv1.BucketLifecycleRule{
+		{
+			ID:         "scoped",
+			Prefix:     "usr",
+			Status:     seaweedv1.BucketLifecycleRuleEnabled,
+			Expiration: &seaweedv1.BucketLifecycleExpiration{Days: 7},
+		},
+		{
+			ID:         "whole-bucket",
+			Status:     seaweedv1.BucketLifecycleRuleEnabled,
+			Expiration: &seaweedv1.BucketLifecycleExpiration{Days: 30},
+		},
+	})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	got := string(out)
+	for _, want := range []string{
+		"<ID>scoped</ID><Status>Enabled</Status><Filter><Prefix>usr</Prefix></Filter>",
+		"<ID>whole-bucket</ID><Status>Enabled</Status><Filter><Prefix></Prefix></Filter>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "</Status><Prefix>") {
+		t.Errorf("rule-level Prefix rendered: %s", got)
+	}
+}
+
 func TestLifecycleConfigEqual(t *testing.T) {
 	rules := []seaweedv1.BucketLifecycleRule{{
 		ID:         "r1",
@@ -99,9 +131,15 @@ func TestLifecycleConfigEqual(t *testing.T) {
 	}
 
 	// A semantically identical config with different formatting must compare equal.
-	formatted := []byte("<LifecycleConfiguration>\n  <Rule>\n    <ID>r1</ID>\n    <Status>Enabled</Status>\n    <Prefix>logs/</Prefix>\n    <Expiration><Days>30</Days></Expiration>\n  </Rule>\n</LifecycleConfiguration>")
+	formatted := []byte("<LifecycleConfiguration>\n  <Rule>\n    <ID>r1</ID>\n    <Status>Enabled</Status>\n    <Filter>\n      <Prefix>logs/</Prefix>\n    </Filter>\n    <Expiration><Days>30</Days></Expiration>\n  </Rule>\n</LifecycleConfiguration>")
 	if !lifecycleConfigEqual(formatted, desired) {
 		t.Error("semantically equal configs should compare equal")
+	}
+
+	// The same rule written with the deprecated rule-level Prefix is rewritten.
+	legacy := []byte("<LifecycleConfiguration><Rule><ID>r1</ID><Status>Enabled</Status><Prefix>logs/</Prefix><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>")
+	if lifecycleConfigEqual(legacy, desired) {
+		t.Error("rule-level Prefix config should compare unequal")
 	}
 
 	changed, err := buildLifecycleXML([]seaweedv1.BucketLifecycleRule{{

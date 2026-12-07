@@ -38,10 +38,14 @@ type lifecycleConfiguration struct {
 type lifecycleRule struct {
 	ID                             string                      `xml:"ID,omitempty"`
 	Status                         string                      `xml:"Status"`
-	Prefix                         string                      `xml:"Prefix"`
+	Filter                         lifecycleFilter             `xml:"Filter"`
 	Expiration                     *lifecycleExpiration        `xml:"Expiration,omitempty"`
 	NoncurrentVersionExpiration    *lifecycleNoncurrentVersion `xml:"NoncurrentVersionExpiration,omitempty"`
 	AbortIncompleteMultipartUpload *lifecycleAbortMultipart    `xml:"AbortIncompleteMultipartUpload,omitempty"`
+}
+
+type lifecycleFilter struct {
+	Prefix string `xml:"Prefix"`
 }
 
 type lifecycleExpiration struct {
@@ -67,7 +71,7 @@ func buildLifecycleXML(rules []seaweedv1.BucketLifecycleRule) ([]byte, error) {
 	cfg := lifecycleConfiguration{Rules: make([]lifecycleRule, 0, len(rules))}
 	for i := range rules {
 		r := &rules[i]
-		out := lifecycleRule{ID: r.ID, Status: string(r.Status), Prefix: r.Prefix}
+		out := lifecycleRule{ID: r.ID, Status: string(r.Status), Filter: lifecycleFilter{Prefix: r.Prefix}}
 		if r.Expiration != nil {
 			out.Expiration = &lifecycleExpiration{
 				Days:                      r.Expiration.Days,
@@ -93,10 +97,14 @@ func buildLifecycleXML(rules []seaweedv1.BucketLifecycleRule) ([]byte, error) {
 // lifecycleConfigEqual reports whether two lifecycle configuration XML blobs
 // describe the same rules. Comparison is on the canonical parse so formatting
 // differences (and rules written by the S3 gateway) don't trigger needless
-// rewrites; an unparsable current config compares unequal so it is rewritten.
+// rewrites; an unparsable current config, or one still using the deprecated
+// rule-level <Prefix>, compares unequal so it is rewritten.
 func lifecycleConfigEqual(current, desired []byte) bool {
 	if len(current) == 0 && len(desired) == 0 {
 		return true
+	}
+	if hasRuleLevelPrefix(current) {
+		return false
 	}
 	currentRules, err := lifecycle_xml.ParseCanonical(current)
 	if err != nil {
@@ -107,4 +115,21 @@ func lifecycleConfigEqual(current, desired []byte) bool {
 		return false
 	}
 	return reflect.DeepEqual(currentRules, desiredRules)
+}
+
+func hasRuleLevelPrefix(config []byte) bool {
+	var parsed struct {
+		Rules []struct {
+			Prefix *string `xml:"Prefix"`
+		} `xml:"Rule"`
+	}
+	if err := xml.Unmarshal(config, &parsed); err != nil {
+		return false
+	}
+	for _, r := range parsed.Rules {
+		if r.Prefix != nil {
+			return true
+		}
+	}
+	return false
 }

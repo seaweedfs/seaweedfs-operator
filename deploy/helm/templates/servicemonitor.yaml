@@ -5,6 +5,12 @@ kind: ServiceMonitor
 metadata:
   name: {{ include "seaweedfs-operator.fullname" . }}-metrics-monitor
   namespace: {{ .Release.Namespace }}
+  {{- with .Values.serviceMonitor.additionalLabels }}
+  labels:
+    {{- range $k, $v := . }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+  {{- end }}
 spec:
   endpoints:
     - port: {{ .Values.service.portName }}

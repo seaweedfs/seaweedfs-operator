@@ -135,7 +135,7 @@ same storage when you want object-store metadata snapshots to leave the cluster.
 `spec.backup.schedule` is evaluated by a leader-elected scheduler. When a cron
 fires it creates a `SeaweedBackup` named `<cluster>-<schedule>-<timestamp>`,
 then prunes completed snapshots beyond `keep` (oldest first; running snapshots
-are never pruned). Set `suspend: true` to pause a schedule.
+are never pruned, and failed ones are counted separately). Set `suspend: true` to pause a schedule.
 
 > Retention prunes the `SeaweedBackup` objects (and their Jobs). Whether the
 > snapshot artifacts on the storage are also removed is controlled by

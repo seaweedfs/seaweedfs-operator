@@ -222,6 +222,38 @@ func TestPruneBackupsRunningDoesNotEvictCompleted(t *testing.T) {
 	}
 }
 
+func TestPruneBackupsFailedDoesNotEvictCompleted(t *testing.T) {
+	base := time.Date(2026, 6, 16, 0, 0, 0, 0, time.UTC)
+	done1 := backupWithSchedule("c1-nightly-done1", "c1", "nightly", base, seaweedv1.BackupPhaseCompleted)
+	done2 := backupWithSchedule("c1-nightly-done2", "c1", "nightly", base.Add(time.Hour), seaweedv1.BackupPhaseCompleted)
+	done3 := backupWithSchedule("c1-nightly-done3", "c1", "nightly", base.Add(2*time.Hour), seaweedv1.BackupPhaseCompleted)
+	fail1 := backupWithSchedule("c1-nightly-fail1", "c1", "nightly", base.Add(3*time.Hour), seaweedv1.BackupPhaseFailed)
+	fail2 := backupWithSchedule("c1-nightly-fail2", "c1", "nightly", base.Add(4*time.Hour), seaweedv1.BackupPhaseFailed)
+	fail3 := backupWithSchedule("c1-nightly-fail3", "c1", "nightly", base.Add(5*time.Hour), seaweedv1.BackupPhaseFailed)
+	cli := newSchedulerClient(t, done1, done2, done3, fail1, fail2, fail3)
+	s := schedulerWith(cli, base)
+
+	if err := s.pruneBackups(context.Background(), []seaweedv1.SeaweedBackup{*done1, *done2, *done3, *fail1, *fail2, *fail3}, 2); err != nil {
+		t.Fatalf("pruneBackups: %v", err)
+	}
+	var list seaweedv1.SeaweedBackupList
+	if err := cli.List(context.Background(), &list, client.InNamespace("ns1")); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, b := range list.Items {
+		got[b.Name] = true
+	}
+	for _, name := range []string{"c1-nightly-done2", "c1-nightly-done3", "c1-nightly-fail2", "c1-nightly-fail3"} {
+		if !got[name] {
+			t.Errorf("%s must be retained: %v", name, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("expected 4 retained, got %v", got)
+	}
+}
+
 func TestPruneBackupsSkipsRunning(t *testing.T) {
 	base := time.Date(2026, 6, 16, 0, 0, 0, 0, time.UTC)
 	running := backupWithSchedule("c1-nightly-run", "c1", "nightly", base, seaweedv1.BackupPhaseRunning)

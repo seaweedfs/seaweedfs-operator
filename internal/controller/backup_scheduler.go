@@ -208,10 +208,10 @@ func (s *BackupScheduler) createScheduledBackup(ctx context.Context, m *seaweedv
 	return nil
 }
 
-// pruneBackups keeps the Keep most-recent terminal (Completed/Failed) backups
-// and deletes older terminal ones. Keep == 0 retains everything. Non-terminal
-// backups are never deleted and — importantly — never counted toward Keep, so a
-// burst of still-Running snapshots can't push completed ones out of retention.
+// pruneBackups keeps the Keep most-recent Completed backups and deletes older
+// ones. Failed backups get their own Keep slots, so a run of failures can't push
+// the last good snapshots out of retention. Keep == 0 retains everything.
+// Non-terminal backups are never deleted and never counted toward Keep.
 func (s *BackupScheduler) pruneBackups(ctx context.Context, backups []seaweedv1.SeaweedBackup, keep int32) error {
 	if keep <= 0 {
 		return nil
@@ -219,14 +219,14 @@ func (s *BackupScheduler) pruneBackups(ctx context.Context, backups []seaweedv1.
 	sort.Slice(backups, func(i, j int) bool {
 		return backups[i].CreationTimestamp.After(backups[j].CreationTimestamp.Time)
 	})
-	terminal := int32(0)
+	seen := map[seaweedv1.BackupPhase]int32{}
 	for i := range backups {
 		b := &backups[i]
 		if b.Status.Phase != seaweedv1.BackupPhaseCompleted && b.Status.Phase != seaweedv1.BackupPhaseFailed {
 			continue
 		}
-		terminal++
-		if terminal <= keep {
+		seen[b.Status.Phase]++
+		if seen[b.Status.Phase] <= keep {
 			continue
 		}
 		if err := s.Delete(ctx, b); err != nil && !apierrors.IsNotFound(err) {

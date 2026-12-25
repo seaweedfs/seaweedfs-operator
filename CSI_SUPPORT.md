@@ -232,6 +232,11 @@ they are cleaned up by the CR's finalizer on deletion.
 | `parameters` | — | Passed verbatim to the driver at provision time (see below). |
 | `mountOptions` | — | Added to every provisioned PV. |
 
+Kubernetes does not allow `parameters`, `reclaimPolicy` or `volumeBindingMode`
+to change on an existing `StorageClass`, so when one of them changes the
+operator replaces the class it created, keeping its annotations. Volumes
+already provisioned keep the settings they were created with.
+
 Common `parameters` accepted by the driver include `collection`,
 `replication`, `diskType`, `ttl`, `dataCenter`, `path`, `cacheCapacityMB`,
 `map.uid`, and `map.gid`. See the

@@ -357,10 +357,37 @@ func (r *SeaweedCSIDriverReconciler) ensureStorageClass(ctx context.Context, dri
 	if driver.Spec.StorageClass == nil {
 		return r.deleteIfExists(ctx, sc)
 	}
-	return r.ensureClusterScoped(ctx, sc, func() error {
+	ours := false
+	err := r.ensureClusterScoped(ctx, sc, func() error {
+		ours = sc.Provisioner == driver.Spec.DriverName &&
+			sc.Labels[label.ManagedByLabelKey] == "seaweedfs-operator" &&
+			sc.Labels[label.InstanceLabelKey] == driver.Name
 		buildStorageClass(driver, sc)
 		return nil
 	})
+	// parameters, reclaimPolicy and volumeBindingMode are immutable, so replace
+	// our own class. Volumes already provisioned keep their own copy of what
+	// they took from it.
+	if !apierrors.IsInvalid(err) || !ours {
+		return err
+	}
+	uid, resourceVersion := sc.UID, sc.ResourceVersion
+	sc.ResourceVersion, sc.UID = "", ""
+	// The new settings can be invalid for any StorageClass. A dry run tells
+	// before the class in use is gone: a valid one fails only on the name.
+	if dryRunErr := r.Create(ctx, sc.DeepCopy(), client.DryRunAll); !apierrors.IsAlreadyExists(dryRunErr) {
+		return err
+	}
+	// A class that somebody changed meanwhile is read again first.
+	if err := client.IgnoreNotFound(r.Delete(ctx, sc, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion})); err != nil {
+		return err
+	}
+	if err := r.Create(ctx, sc); err != nil {
+		return err
+	}
+	r.Recorder.Eventf(driver, corev1.EventTypeNormal, "StorageClassRecreated",
+		"StorageClass %q recreated to change an immutable field", sc.Name)
+	return nil
 }
 
 func (r *SeaweedCSIDriverReconciler) ensureOwned(ctx context.Context, driver *seaweedv1.SeaweedCSIDriver, obj client.Object, mutate func() error) error {

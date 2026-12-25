@@ -49,6 +49,7 @@ func (r *SeaweedReconciler) ensureAdminStatefulSet(seaweedCR *seaweedv1.Seaweed)
 		existingStatefulSet.Spec.Replicas = desiredStatefulSet.Spec.Replicas
 		mergePodTemplateMetadata(existingStatefulSet, &existingStatefulSet.Spec.Template, &desiredStatefulSet.Spec.Template)
 		existingStatefulSet.Spec.Template.Spec = desiredStatefulSet.Spec.Template.Spec
+		mergeUpdateStrategy(existingStatefulSet, desiredStatefulSet)
 
 		return nil
 	})

@@ -338,7 +338,6 @@ func (r *SeaweedReconciler) createVolumeServerStatefulSet(m *seaweedv1.Seaweed) 
 	podLabels := mergePodLabels(labels, m.BaseVolumeSpec().Labels())
 	annotations := withJWTSigningAnnotation(m, m.BaseVolumeSpec().Annotations())
 	replicas := int32(m.Spec.Volume.Replicas)
-	rollingUpdatePartition := int32(0)
 
 	disks := volumeServerDisksFor(m)
 	ipArg := fmt.Sprintf("$(POD_NAME).%s-volume-peer.%s", m.Name, m.Namespace)
@@ -353,12 +352,7 @@ func (r *SeaweedReconciler) createVolumeServerStatefulSet(m *seaweedv1.Seaweed) 
 			ServiceName:         m.Name + "-volume-peer",
 			PodManagementPolicy: appsv1.ParallelPodManagement,
 			Replicas:            &replicas,
-			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
-				Type: appsv1.RollingUpdateStatefulSetStrategyType,
-				RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{
-					Partition: &rollingUpdatePartition,
-				},
-			},
+			UpdateStrategy:      statefulSetUpdateStrategy(m.BaseVolumeSpec().StatefulSetUpdateStrategy()),
 			Selector: &metav1.LabelSelector{
 				MatchLabels: labels,
 			},
@@ -433,7 +427,10 @@ func (r *SeaweedReconciler) createVolumeServerTopologyStatefulSet(m *seaweedv1.S
 		})
 	}
 	replicas := int32(topologySpec.Replicas)
-	rollingUpdatePartition := int32(0)
+	strategyType := m.BaseVolumeSpec().StatefulSetUpdateStrategy()
+	if topologySpec.StatefulSetUpdateStrategy != "" {
+		strategyType = topologySpec.StatefulSetUpdateStrategy
+	}
 	enableServiceLinks := false
 
 	var volumeCount int
@@ -556,12 +553,7 @@ func (r *SeaweedReconciler) createVolumeServerTopologyStatefulSet(m *seaweedv1.S
 			ServiceName:         fmt.Sprintf("%s-volume-%s-peer", m.Name, topologyName),
 			PodManagementPolicy: appsv1.ParallelPodManagement,
 			Replicas:            &replicas,
-			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
-				Type: appsv1.RollingUpdateStatefulSetStrategyType,
-				RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{
-					Partition: &rollingUpdatePartition,
-				},
-			},
+			UpdateStrategy:      statefulSetUpdateStrategy(strategyType),
 			Selector: &metav1.LabelSelector{
 				MatchLabels: labels,
 			},

@@ -96,7 +96,6 @@ func (r *SeaweedReconciler) createMasterStatefulSet(m *seaweedv1.Seaweed) *appsv
 		})
 	}
 	replicas := m.Spec.Master.Replicas
-	rollingUpdatePartition := int32(0)
 	enableServiceLinks := false
 
 	masterPodSpec := m.BaseMasterSpec().BuildPodSpec()
@@ -238,12 +237,7 @@ func (r *SeaweedReconciler) createMasterStatefulSet(m *seaweedv1.Seaweed) *appsv
 			ServiceName:         m.Name + "-master-peer",
 			PodManagementPolicy: appsv1.ParallelPodManagement,
 			Replicas:            &replicas,
-			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
-				Type: appsv1.RollingUpdateStatefulSetStrategyType,
-				RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{
-					Partition: &rollingUpdatePartition,
-				},
-			},
+			UpdateStrategy:      statefulSetUpdateStrategy(m.BaseMasterSpec().StatefulSetUpdateStrategy()),
 			Selector: &metav1.LabelSelector{
 				MatchLabels: labels,
 			},

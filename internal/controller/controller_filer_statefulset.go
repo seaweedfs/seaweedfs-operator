@@ -102,7 +102,6 @@ func (r *SeaweedReconciler) createFilerStatefulSet(m *seaweedv1.Seaweed) *appsv1
 		})
 	}
 	replicas := int32(m.Spec.Filer.Replicas)
-	rollingUpdatePartition := int32(0)
 	enableServiceLinks := false
 
 	filerPodSpec := m.BaseFilerSpec().BuildPodSpec()
@@ -257,12 +256,7 @@ func (r *SeaweedReconciler) createFilerStatefulSet(m *seaweedv1.Seaweed) *appsv1
 			ServiceName:         m.Name + "-filer-peer",
 			PodManagementPolicy: appsv1.ParallelPodManagement,
 			Replicas:            &replicas,
-			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{
-				Type: appsv1.RollingUpdateStatefulSetStrategyType,
-				RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{
-					Partition: &rollingUpdatePartition,
-				},
-			},
+			UpdateStrategy:      statefulSetUpdateStrategy(m.BaseFilerSpec().StatefulSetUpdateStrategy()),
 			Selector: &metav1.LabelSelector{
 				MatchLabels: labels,
 			},

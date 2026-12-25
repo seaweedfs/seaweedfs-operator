@@ -527,9 +527,10 @@ type MasterSpec struct {
 
 	// Master-specific settings
 
-	VolumePreallocate  *bool   `json:"volumePreallocate,omitempty"`
-	VolumeSizeLimitMB  *int32  `json:"volumeSizeLimitMB,omitempty"`
-	GarbageThreshold   *string `json:"garbageThreshold,omitempty"`
+	VolumePreallocate *bool   `json:"volumePreallocate,omitempty"`
+	VolumeSizeLimitMB *int32  `json:"volumeSizeLimitMB,omitempty"`
+	GarbageThreshold  *string `json:"garbageThreshold,omitempty"`
+	// PulseSeconds has no effect: weed master has no such flag.
 	PulseSeconds       *int32  `json:"pulseSeconds,omitempty"`
 	DefaultReplication *string `json:"defaultReplication,omitempty"`
 	// only for testing

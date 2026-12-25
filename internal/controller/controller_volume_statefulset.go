@@ -65,7 +65,7 @@ func buildVolumeServerStartupScriptWithTopology(m *seaweedv1.Seaweed, dirs []str
 	}
 	fixJpgOrientation := getVolumeServerConfigValue(topologySpec.FixJpgOrientation, fallback.FixJpgOrientation)
 	if fixJpgOrientation != nil {
-		commands = append(commands, fmt.Sprintf("-fixJpgOrientation=%t", *fixJpgOrientation))
+		commands = append(commands, fmt.Sprintf("-images.fix.orientation=%t", *fixJpgOrientation))
 	}
 	idleTimeout := getVolumeServerConfigValue(topologySpec.IdleTimeout, fallback.IdleTimeout)
 	if idleTimeout != nil {
@@ -120,7 +120,7 @@ func buildVolumeServerStartupScript(m *seaweedv1.Seaweed, dirs []string, maxArg,
 		commands = append(commands, fmt.Sprintf("-fileSizeLimitMB=%d", *m.Spec.Volume.FileSizeLimitMB))
 	}
 	if m.Spec.Volume.FixJpgOrientation != nil {
-		commands = append(commands, fmt.Sprintf("-fixJpgOrientation=%t", *m.Spec.Volume.FixJpgOrientation))
+		commands = append(commands, fmt.Sprintf("-images.fix.orientation=%t", *m.Spec.Volume.FixJpgOrientation))
 	}
 	if m.Spec.Volume.IdleTimeout != nil {
 		commands = append(commands, fmt.Sprintf("-idleTimeout=%d", *m.Spec.Volume.IdleTimeout))

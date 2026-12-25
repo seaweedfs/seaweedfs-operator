@@ -43,10 +43,6 @@ func buildMasterStartupScript(m *seaweedv1.Seaweed, extraArgs ...string) string 
 		command = append(command, fmt.Sprintf("-garbageThreshold=%s", *spec.GarbageThreshold))
 	}
 
-	if spec.PulseSeconds != nil {
-		command = append(command, fmt.Sprintf("-pulseSeconds=%d", *spec.PulseSeconds))
-	}
-
 	if spec.DefaultReplication != nil {
 		command = append(command, fmt.Sprintf("-defaultReplication=%s", *spec.DefaultReplication))
 	}

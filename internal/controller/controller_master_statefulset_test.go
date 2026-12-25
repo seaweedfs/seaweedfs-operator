@@ -114,3 +114,27 @@ func hasMount(sts *appsv1.StatefulSet, name, mountPath string) bool {
 	}
 	return false
 }
+
+// weed exits on a flag it does not define.
+func TestStartupScriptsUseFlagsWeedDefines(t *testing.T) {
+	seconds, fix := int32(10), true
+	m := &seaweedv1.Seaweed{
+		ObjectMeta: metav1.ObjectMeta{Name: "sw", Namespace: "ns"},
+		Spec: seaweedv1.SeaweedSpec{
+			Master: &seaweedv1.MasterSpec{Replicas: 1, PulseSeconds: &seconds},
+			Volume: &seaweedv1.VolumeSpec{Replicas: 1, VolumeServerConfig: seaweedv1.VolumeServerConfig{FixJpgOrientation: &fix}},
+		},
+	}
+	if got := buildMasterStartupScript(m); strings.Contains(got, "-pulseSeconds") {
+		t.Errorf("weed master has no -pulseSeconds flag: %s", got)
+	}
+	topology := &seaweedv1.VolumeTopologySpec{Rack: "r1", DataCenter: "dc1"}
+	for name, got := range map[string]string{
+		"volume":   buildVolumeServerStartupScript(m, []string{"/data0"}, "0", "ip"),
+		"topology": buildVolumeServerStartupScriptWithTopology(m, []string{"/data0"}, "r1", topology),
+	} {
+		if !strings.Contains(got, " -images.fix.orientation=true") || strings.Contains(got, "-fixJpgOrientation") {
+			t.Errorf("%s: want -images.fix.orientation=true: %s", name, got)
+		}
+	}
+}

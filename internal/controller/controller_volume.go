@@ -514,7 +514,10 @@ func (r *SeaweedReconciler) topologyVolumeServersReady(ctx context.Context, m *s
 		// ReadyReplicas alone can still describe the pre-update revision
 		// while a template change is rolling out; UpdatedReplicas only
 		// reaches the desired count once every pod runs the new spec.
-		if sts.Status.UpdatedReplicas < topologySpec.Replicas || sts.Status.ReadyReplicas < topologySpec.Replicas {
+		// OnDelete never replaces pods, so ready pods of an older
+		// revision keep serving.
+		rolling := sts.Spec.UpdateStrategy.Type != appsv1.OnDeleteStatefulSetStrategyType
+		if (rolling && sts.Status.UpdatedReplicas < topologySpec.Replicas) || sts.Status.ReadyReplicas < topologySpec.Replicas {
 			return false, nil
 		}
 	}

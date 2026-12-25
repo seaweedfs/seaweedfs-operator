@@ -357,10 +357,30 @@ func (r *SeaweedCSIDriverReconciler) ensureStorageClass(ctx context.Context, dri
 	if driver.Spec.StorageClass == nil {
 		return r.deleteIfExists(ctx, sc)
 	}
-	return r.ensureClusterScoped(ctx, sc, func() error {
+	ours := false
+	err := r.ensureClusterScoped(ctx, sc, func() error {
+		ours = sc.Provisioner == driver.Spec.DriverName &&
+			sc.Labels[label.ManagedByLabelKey] == "seaweedfs-operator" &&
+			sc.Labels[label.InstanceLabelKey] == driver.Name
 		buildStorageClass(driver, sc)
 		return nil
 	})
+	// parameters, reclaimPolicy and volumeBindingMode are immutable, so replace
+	// our own class. Volumes already provisioned keep their own copy of what
+	// they took from it.
+	if !apierrors.IsInvalid(err) || !ours {
+		return err
+	}
+	if err := r.deleteIfExists(ctx, sc); err != nil {
+		return err
+	}
+	sc.ResourceVersion = ""
+	if err := r.Create(ctx, sc); err != nil {
+		return err
+	}
+	r.Recorder.Eventf(driver, corev1.EventTypeNormal, "StorageClassRecreated",
+		"StorageClass %q recreated to change an immutable field", sc.Name)
+	return nil
 }
 
 func (r *SeaweedCSIDriverReconciler) ensureOwned(ctx context.Context, driver *seaweedv1.SeaweedCSIDriver, obj client.Object, mutate func() error) error {

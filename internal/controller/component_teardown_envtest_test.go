@@ -98,6 +98,8 @@ func TestReconcile_RemovedAdminAndWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	cr.Spec.Admin, cr.Spec.Worker = nil, nil
+	// No master gets ready here, so from now on every pass waits for them.
+	cr.Spec.Master.ConcurrentStart = nil
 	if err := cli.Update(ctx, cr); err != nil {
 		t.Fatalf("update Seaweed CR: %v", err)
 	}

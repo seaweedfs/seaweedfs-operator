@@ -145,6 +145,19 @@ func (r *SeaweedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return result, err
 	}
 
+	// Here for the same reason: removed components go while the masters are not
+	// ready. Workers cannot run without the admin server.
+	if seaweedCR.Spec.Admin == nil {
+		if err = r.deleteAdminServers(ctx, seaweedCR); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if seaweedCR.Spec.Admin == nil || seaweedCR.Spec.Worker == nil {
+		if err = r.deleteWorkers(ctx, seaweedCR); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
 	// TLS must be reconciled first: component pod specs reference the
 	// server Secret and security Secret names, and skipping these when
 	// cert-manager is absent is the difference between reconciling cleanly
@@ -179,20 +192,15 @@ func (r *SeaweedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if done, result, err = r.ensureAdminServers(ctx, seaweedCR); done {
 			return result, err
 		}
-	} else if err = r.deleteAdminServers(ctx, seaweedCR); err != nil {
-		return ctrl.Result{}, err
 	}
 
-	if seaweedCR.Spec.Worker != nil && seaweedCR.Spec.Admin != nil {
-		if done, result, err = r.ensureWorkers(ctx, seaweedCR); done {
-			return result, err
-		}
-	} else {
-		if seaweedCR.Spec.Worker != nil {
-			log.Info("Worker requires admin server to be configured, removing workers")
-		}
-		if err = r.deleteWorkers(ctx, seaweedCR); err != nil {
-			return ctrl.Result{}, err
+	if seaweedCR.Spec.Worker != nil {
+		if seaweedCR.Spec.Admin == nil {
+			log.Info("Worker requires admin server to be configured, skipping worker reconciliation")
+		} else {
+			if done, result, err = r.ensureWorkers(ctx, seaweedCR); done {
+				return result, err
+			}
 		}
 	}
 

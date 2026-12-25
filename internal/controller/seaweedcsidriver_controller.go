@@ -311,16 +311,19 @@ func (r *SeaweedCSIDriverReconciler) ensureCSIDriverObject(ctx context.Context, 
 	})
 	// CSIDriver.Spec.attachRequired is immutable (fsGroupPolicy too, before
 	// Kubernetes 1.29), so changing it makes the in-place update fail with
-	// Invalid. Recreate the object instead of parking the reconcile in Failed;
-	// the next pass creates it with the new spec. The kubelet tolerates a brief
-	// gap in registration, but leftover VolumeAttachments still need an admin to
-	// clean up.
+	// Invalid. Recreate the object instead of parking the reconcile in Failed,
+	// and at once: a volume mounted without it does not get the pod's fsGroup.
+	// Leftover VolumeAttachments still need an admin to clean up.
 	if apierrors.IsInvalid(err) {
 		if delErr := r.deleteIfExists(ctx, obj); delErr != nil {
 			return delErr
 		}
+		obj.ResourceVersion, obj.UID = "", ""
+		if createErr := r.Create(ctx, obj); createErr != nil {
+			return createErr
+		}
 		r.Recorder.Eventf(driver, corev1.EventTypeWarning, "CSIDriverRecreated",
-			"CSIDriver %q has an immutable spec change; recreating", driver.Spec.DriverName)
+			"CSIDriver %q recreated to change an immutable field", driver.Spec.DriverName)
 		return nil
 	}
 	return err

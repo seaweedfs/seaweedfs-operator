@@ -729,8 +729,10 @@ Notes worth knowing before turning these on:
   `S3Credentials`, `Bucket`, …) with the same key, so those keep working
   without any extra configuration.
 - Toggling a flag changes a `seaweed.seaweedfs.com/jwt-signing` pod annotation,
-  which rolls the components that mount `security.toml`. `weed` only reads the
-  file at startup, so this restart is what makes the change take effect.
+  which rolls the components that mount `security.toml`; under
+  `statefulSetUpdateStrategy: OnDelete` their pods have to be deleted instead.
+  `weed` only reads the file at startup, so this restart is what makes the
+  change take effect.
 - Turning a section off and back on mints a **new** key: the operator only
   keeps keys for sections it renders.
 

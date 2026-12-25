@@ -371,14 +371,15 @@ func (r *SeaweedCSIDriverReconciler) ensureStorageClass(ctx context.Context, dri
 	if !apierrors.IsInvalid(err) || !ours {
 		return err
 	}
-	uid := sc.UID
+	uid, resourceVersion := sc.UID, sc.ResourceVersion
 	sc.ResourceVersion, sc.UID = "", ""
 	// The new settings can be invalid for any StorageClass. A dry run tells
 	// before the class in use is gone: a valid one fails only on the name.
 	if dryRunErr := r.Create(ctx, sc.DeepCopy(), client.DryRunAll); !apierrors.IsAlreadyExists(dryRunErr) {
 		return err
 	}
-	if err := client.IgnoreNotFound(r.Delete(ctx, sc, client.Preconditions{UID: &uid})); err != nil {
+	// A class that somebody changed meanwhile is read again first.
+	if err := client.IgnoreNotFound(r.Delete(ctx, sc, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion})); err != nil {
 		return err
 	}
 	if err := r.Create(ctx, sc); err != nil {

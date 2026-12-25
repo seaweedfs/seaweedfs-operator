@@ -730,7 +730,9 @@ Notes worth knowing before turning these on:
   without any extra configuration.
 - Toggling a flag changes a `seaweed.seaweedfs.com/jwt-signing` pod annotation,
   which rolls the components that mount `security.toml`; under
-  `statefulSetUpdateStrategy: OnDelete` their pods have to be deleted instead.
+  `statefulSetUpdateStrategy: OnDelete` their pods have to be deleted instead,
+  once the StatefulSet template carries the new annotation (a pod deleted
+  earlier comes back from the old template and keeps the old setting).
   `weed` only reads the file at startup, so this restart is what makes the
   change take effect.
 - Turning a section off and back on mints a **new** key: the operator only

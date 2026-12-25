@@ -49,6 +49,17 @@ func TestReconcileStorageClassImmutableFields(t *testing.T) {
 	require.NoError(t, cli.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sc"}, d))
 	assert.NotEqual(t, seaweedv1.CSIDriverPhaseFailed, d.Status.Phase)
 
+	// Settings that no StorageClass can have leave the class in use alone.
+	recreated := sc.UID
+	d.Spec.StorageClass.Parameters[""] = "x"
+	require.NoError(t, cli.Update(ctx, d))
+	reconcileN(t, r, ns, "sc", 1)
+	require.NoError(t, cli.Get(ctx, key, sc))
+	assert.Equal(t, recreated, sc.UID)
+	require.NoError(t, cli.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sc"}, d))
+	assert.Equal(t, seaweedv1.CSIDriverPhaseFailed, d.Status.Phase)
+	delete(d.Spec.StorageClass.Parameters, "")
+
 	// A class of the same name that this object did not create is left alone.
 	foreign := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: ns + "-foreign"}, Provisioner: d.Spec.DriverName}
 	require.NoError(t, cli.Create(ctx, foreign))

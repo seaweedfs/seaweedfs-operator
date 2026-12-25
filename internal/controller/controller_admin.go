@@ -6,6 +6,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
@@ -33,6 +34,19 @@ func (r *SeaweedReconciler) ensureAdminServers(ctx context.Context, seaweedCR *s
 	}
 
 	return
+}
+
+// deleteAdminServers removes what ensureAdminServers created. The Ingress and
+// ServiceMonitor are pruned with those of the other components.
+func (r *SeaweedReconciler) deleteAdminServers(ctx context.Context, m *seaweedv1.Seaweed) error {
+	name := m.Name + "-admin"
+	if err := r.pruneOwned(ctx, m, &appsv1.StatefulSet{}, name); err != nil {
+		return err
+	}
+	if err := r.pruneOwned(ctx, m, &corev1.Service{}, name); err != nil {
+		return err
+	}
+	return r.pruneOwned(ctx, m, &corev1.Service{}, name+"-peer")
 }
 
 func (r *SeaweedReconciler) ensureAdminStatefulSet(seaweedCR *seaweedv1.Seaweed) (bool, ctrl.Result, error) {

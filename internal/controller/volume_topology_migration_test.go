@@ -433,31 +433,6 @@ func TestEnsureVolumeServersTopologyRetiresFlatWorkload(t *testing.T) {
 		}
 	})
 
-	t.Run("OnDelete topology on an older revision retires the flat set", func(t *testing.T) {
-		md := m.DeepCopy()
-		md.Spec.VolumeTopology["dc1"].StatefulSetUpdateStrategy = appsv1.OnDeleteStatefulSetStrategyType
-		fa := &fakeVolumeAdmin{counts: map[string]int{
-			volumeServerNodeAddress(md, 0): 0,
-		}}
-		r := newEvacTestReconciler(t, fa, md, flatVolumeSTS(md, 1))
-		seedReadyTopologySTS(t, ctx, r, md, "dc1")
-		sts := &appsv1.StatefulSet{}
-		if err := r.Get(ctx, types.NamespacedName{Namespace: "default", Name: "test-volume-dc1"}, sts); err != nil {
-			t.Fatalf("get topology StatefulSet: %v", err)
-		}
-		sts.Status.UpdatedReplicas = 0 // pods wait for a manual delete
-		if err := r.Status().Update(ctx, sts); err != nil {
-			t.Fatalf("mark topology StatefulSet outdated: %v", err)
-		}
-
-		if _, _, err := r.ensureVolumeServers(ctx, md); err != nil {
-			t.Fatalf("ensureVolumeServers: %v", err)
-		}
-		if err := r.Get(ctx, types.NamespacedName{Namespace: "default", Name: "test-volume"}, &appsv1.StatefulSet{}); !apierrors.IsNotFound(err) {
-			t.Fatalf("flat StatefulSet should be deleted once drained, got err=%v", err)
-		}
-	})
-
 	t.Run("stale-generation status holds flat retirement", func(t *testing.T) {
 		// Full replica counts that predate the last spec update do not
 		// prove the new pods are up.

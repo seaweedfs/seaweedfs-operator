@@ -179,15 +179,20 @@ func (r *SeaweedReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if done, result, err = r.ensureAdminServers(ctx, seaweedCR); done {
 			return result, err
 		}
+	} else if err = r.deleteAdminServers(ctx, seaweedCR); err != nil {
+		return ctrl.Result{}, err
 	}
 
-	if seaweedCR.Spec.Worker != nil {
-		if seaweedCR.Spec.Admin == nil {
-			log.Info("Worker requires admin server to be configured, skipping worker reconciliation")
-		} else {
-			if done, result, err = r.ensureWorkers(ctx, seaweedCR); done {
-				return result, err
-			}
+	if seaweedCR.Spec.Worker != nil && seaweedCR.Spec.Admin != nil {
+		if done, result, err = r.ensureWorkers(ctx, seaweedCR); done {
+			return result, err
+		}
+	} else {
+		if seaweedCR.Spec.Worker != nil {
+			log.Info("Worker requires admin server to be configured, removing workers")
+		}
+		if err = r.deleteWorkers(ctx, seaweedCR); err != nil {
+			return ctrl.Result{}, err
 		}
 	}
 

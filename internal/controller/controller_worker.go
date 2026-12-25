@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	seaweedv1 "github.com/seaweedfs/seaweedfs-operator/api/v1"
@@ -41,6 +42,18 @@ func (r *SeaweedReconciler) ensureWorkers(ctx context.Context, seaweedCR *seawee
 	}
 
 	return
+}
+
+// deleteWorkers removes what ensureWorkers created, and the StatefulSet and
+// peer Service of the StatefulSet era. PersistentVolumeClaims are kept.
+func (r *SeaweedReconciler) deleteWorkers(ctx context.Context, m *seaweedv1.Seaweed) error {
+	name := m.Name + "-worker"
+	for _, obj := range []client.Object{&appsv1.Deployment{}, &appsv1.StatefulSet{}, &corev1.Service{}} {
+		if err := r.pruneOwned(ctx, m, obj, name); err != nil {
+			return err
+		}
+	}
+	return r.pruneOwned(ctx, m, &corev1.Service{}, name+"-peer")
 }
 
 func (r *SeaweedReconciler) ensureWorkerDeployment(ctx context.Context, seaweedCR *seaweedv1.Seaweed) (bool, ctrl.Result, error) {

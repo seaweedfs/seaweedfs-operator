@@ -505,9 +505,13 @@ func buildLeaderElectionRoleBinding(driver *seaweedv1.SeaweedCSIDriver, rb *rbac
 func buildCSIDriverObject(driver *seaweedv1.SeaweedCSIDriver, obj *storagev1.CSIDriver) {
 	attachRequired := attacherEnabled(driver)
 	podInfoOnMount := true
+	// SeaweedFS volumes are reported RWX, for which the default policy
+	// (ReadWriteOnceWithFSType) skips the pod's fsGroup.
+	fsGroupPolicy := storagev1.FileFSGroupPolicy
 	obj.Labels = csiInstanceLabels(driver)
 	obj.Spec.AttachRequired = &attachRequired
 	obj.Spec.PodInfoOnMount = &podInfoOnMount
+	obj.Spec.FSGroupPolicy = &fsGroupPolicy
 	obj.Spec.VolumeLifecycleModes = []storagev1.VolumeLifecycleMode{storagev1.VolumeLifecyclePersistent}
 }
 

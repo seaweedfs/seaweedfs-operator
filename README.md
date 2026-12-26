@@ -289,7 +289,7 @@ Fields that commonly cause confusion:
       key: filer.toml                # key inside it; any name works
   ```
 
-  Rotating the Secret updates the mounted file in place, but SeaweedFS reads its TOML only at startup — restart the component's Pods (`kubectl rollout restart statefulset/<name>-filer`) for a change to take effect. Switching a component from `config` to `configSecret` also deletes the ConfigMap the operator generated for the inline config, so the plaintext copy does not linger in the namespace.
+  Rotating the Secret updates the mounted file in place, but SeaweedFS reads its TOML only at startup — restart the component's Pods (`kubectl rollout restart statefulset/<name>-filer`, or delete them when `statefulSetUpdateStrategy` is `OnDelete`) for a change to take effect. Switching a component from `config` to `configSecret` also deletes the ConfigMap the operator generated for the inline config, so the plaintext copy does not linger in the namespace.
 
 To run with a cloud bucket as remote storage (Cloud Drive) backed by a local cache, see `config/samples/seaweed_v1_seaweed_remote_storage.yaml`.
 
@@ -729,8 +729,12 @@ Notes worth knowing before turning these on:
   `S3Credentials`, `Bucket`, …) with the same key, so those keep working
   without any extra configuration.
 - Toggling a flag changes a `seaweed.seaweedfs.com/jwt-signing` pod annotation,
-  which rolls the components that mount `security.toml`. `weed` only reads the
-  file at startup, so this restart is what makes the change take effect.
+  which rolls the components that mount `security.toml`; under
+  `statefulSetUpdateStrategy: OnDelete` their pods have to be deleted instead,
+  once the StatefulSet template carries the new annotation (a pod deleted
+  earlier comes back from the old template and keeps the old setting).
+  `weed` only reads the file at startup, so this restart is what makes the
+  change take effect.
 - Turning a section off and back on mints a **new** key: the operator only
   keeps keys for sections it renders.
 

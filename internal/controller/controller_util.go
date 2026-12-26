@@ -635,3 +635,24 @@ func provisionedName(recorded, fallback string) string {
 	}
 	return fallback
 }
+
+// statefulSetUpdateStrategy renders spec.statefulSetUpdateStrategy. Any value
+// but OnDelete means RollingUpdate.
+func statefulSetUpdateStrategy(t appsv1.StatefulSetUpdateStrategyType) appsv1.StatefulSetUpdateStrategy {
+	if t == appsv1.OnDeleteStatefulSetStrategyType {
+		return appsv1.StatefulSetUpdateStrategy{Type: t}
+	}
+	partition := int32(0)
+	return appsv1.StatefulSetUpdateStrategy{
+		Type:          appsv1.RollingUpdateStatefulSetStrategyType,
+		RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{Partition: &partition},
+	}
+}
+
+// mergeUpdateStrategy applies a changed strategy type. A partition set on the
+// live StatefulSet stays while the type does not change.
+func mergeUpdateStrategy(existing, desired *appsv1.StatefulSet) {
+	if existing.Spec.UpdateStrategy.Type != desired.Spec.UpdateStrategy.Type {
+		existing.Spec.UpdateStrategy = desired.Spec.UpdateStrategy
+	}
+}

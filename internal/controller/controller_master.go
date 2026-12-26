@@ -100,6 +100,7 @@ func (r *SeaweedReconciler) ensureMasterStatefulSet(ctx context.Context, seaweed
 		existingStatefulSet.Spec.Replicas = desiredStatefulSet.Spec.Replicas
 		mergePodTemplateMetadata(existingStatefulSet, &existingStatefulSet.Spec.Template, &desiredStatefulSet.Spec.Template)
 		existingStatefulSet.Spec.Template.Spec = desiredStatefulSet.Spec.Template.Spec
+		mergeUpdateStrategy(existingStatefulSet, desiredStatefulSet)
 		existingStatefulSet.Spec.PersistentVolumeClaimRetentionPolicy = desiredStatefulSet.Spec.PersistentVolumeClaimRetentionPolicy
 
 		return r.reconcileVolumeClaimTemplates(ctx, seaweedCR, existingStatefulSet, desiredStatefulSet)

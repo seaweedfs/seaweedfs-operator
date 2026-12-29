@@ -59,13 +59,43 @@ type S3PolicyStatement struct {
 	Resources []string `json:"resources"`
 }
 
+// TableBucketAccessMode is the access granted on one table bucket.
+// +kubebuilder:validation:Enum=ReadOnly;ReadWrite
+type TableBucketAccessMode string
+
+const (
+	// TableBucketAccessReadOnly grants catalog reads and S3 object reads
+	// on one table bucket.
+	TableBucketAccessReadOnly TableBucketAccessMode = "ReadOnly"
+	// TableBucketAccessReadWrite grants catalog reads/writes and S3 object
+	// reads/writes on one table bucket. It does not grant creating or
+	// deleting other table buckets.
+	TableBucketAccessReadWrite TableBucketAccessMode = "ReadWrite"
+)
+
+// S3PolicyTableBucketAccess grants an identity read-only or read-write
+// access to one Iceberg table bucket, covering both the S3 Tables /
+// Iceberg catalog API and the underlying S3 objects.
+type S3PolicyTableBucketAccess struct {
+	// TableBucket is the table bucket name on the Seaweed cluster.
+	// +kubebuilder:validation:MinLength=3
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`
+	TableBucket string `json:"tableBucket"`
+
+	// Access is ReadOnly or ReadWrite.
+	// +kubebuilder:validation:Required
+	Access TableBucketAccessMode `json:"access"`
+}
+
 // S3PolicySpec defines the desired state of an S3 IAM policy.
 //
-// Provide exactly one of statements (the friendly, structured form) or
-// policyDocument (a raw AWS-style JSON document, for full control / features
-// not modelled by statements).
+// Provide statements (the friendly, structured form), policyDocument (a raw
+// AWS-style JSON document), tableBucketAccess (generated grants for one or
+// more Iceberg table buckets), or a combination of statements and
+// tableBucketAccess. policyDocument is exclusive with the other two.
 //
-// +kubebuilder:validation:XValidation:rule="(has(self.statements) && size(self.statements) > 0) != (has(self.policyDocument) && size(self.policyDocument) > 0)",message="set exactly one of spec.statements or spec.policyDocument"
+// +kubebuilder:validation:XValidation:rule="(has(self.policyDocument) && size(self.policyDocument) > 0) ? (!(has(self.statements) && size(self.statements) > 0) && !(has(self.tableBucketAccess) && size(self.tableBucketAccess) > 0)) : ((has(self.statements) && size(self.statements) > 0) || (has(self.tableBucketAccess) && size(self.tableBucketAccess) > 0))",message="set spec.policyDocument alone, or at least one of spec.statements and spec.tableBucketAccess"
 type S3PolicySpec struct {
 	// SeaweedRef points at the Seaweed cluster whose IAM service owns this
 	// policy. Immutable; policies cannot be moved between clusters.
@@ -96,10 +126,20 @@ type S3PolicySpec struct {
 	Statements []S3PolicyStatement `json:"statements,omitempty"`
 
 	// PolicyDocument is a raw AWS-style policy document JSON. Mutually
-	// exclusive with statements. Use this for advanced features (conditions,
-	// principals, NotResource) not modelled by statements.
+	// exclusive with statements and tableBucketAccess. Use this for
+	// advanced features (conditions, principals, NotResource) not modelled
+	// by statements.
 	// +optional
 	PolicyDocument string `json:"policyDocument,omitempty"`
+
+	// TableBucketAccess generates identity-policy statements that grant
+	// ReadOnly or ReadWrite access to the named table buckets. Combined
+	// with statements when both are set. Resources cover the S3 Tables
+	// catalog ARNs and the S3 object ARNs of each table bucket.
+	// +optional
+	// +listType=map
+	// +listMapKey=tableBucket
+	TableBucketAccess []S3PolicyTableBucketAccess `json:"tableBucketAccess,omitempty"`
 }
 
 // S3PolicyStatus reflects the observed state of the policy.

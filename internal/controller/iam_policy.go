@@ -65,8 +65,8 @@ func buildPolicyDocument(spec *seaweedv1.S3PolicySpec) (string, error) {
 		return spec.PolicyDocument, nil
 	}
 
-	if len(spec.Statements) == 0 {
-		return "", fmt.Errorf("policy has neither statements nor policyDocument")
+	if len(spec.Statements) == 0 && len(spec.TableBucketAccess) == 0 {
+		return "", fmt.Errorf("policy has neither statements, tableBucketAccess, nor policyDocument")
 	}
 
 	doc := policyDocument{Version: policyDocumentVersion}
@@ -83,6 +83,13 @@ func buildPolicyDocument(spec *seaweedv1.S3PolicySpec) (string, error) {
 			Action:   normalizeActions(st.Actions),
 			Resource: expandResources(st.Resources),
 		})
+	}
+	for i, grant := range spec.TableBucketAccess {
+		stmts, err := tableBucketAccessStatements(grant)
+		if err != nil {
+			return "", fmt.Errorf("tableBucketAccess %d: %w", i, err)
+		}
+		doc.Statement = append(doc.Statement, stmts...)
 	}
 
 	out, err := json.Marshal(doc)
@@ -347,6 +354,79 @@ func normalizeActions(actions []string) []string {
 		out = append(out, a)
 	}
 	return out
+}
+
+const s3TablesARNPrefix = "arn:aws:s3tables:*:*:bucket/"
+
+var (
+	tableBucketReadCatalogActions = []string{
+		"s3tables:GetTableBucket",
+		"s3tables:ListNamespaces",
+		"s3tables:GetNamespace",
+		"s3tables:ListTables",
+		"s3tables:GetTable",
+		"s3tables:GetTableMetadataLocation",
+		"s3tables:GetTableData",
+		"s3tables:GetView",
+		"s3tables:ListViews",
+	}
+	tableBucketWriteCatalogActions = []string{
+		"s3tables:CreateNamespace",
+		"s3tables:DeleteNamespace",
+		"s3tables:CreateTable",
+		"s3tables:UpdateTable",
+		"s3tables:DeleteTable",
+		"s3tables:RenameTable",
+		"s3tables:PutTableData",
+		"s3tables:CreateView",
+		"s3tables:UpdateView",
+		"s3tables:DeleteView",
+	}
+	tableBucketReadObjectActions = []string{
+		"s3:ListBucket",
+		"s3:GetBucketLocation",
+		"s3:GetObject",
+		"s3:GetObjectVersion",
+	}
+	tableBucketWriteObjectActions = []string{
+		"s3:PutObject",
+		"s3:DeleteObject",
+		"s3:AbortMultipartUpload",
+		"s3:ListBucketMultipartUploads",
+		"s3:ListMultipartUploadParts",
+	}
+)
+
+func tableBucketAccessStatements(grant seaweedv1.S3PolicyTableBucketAccess) ([]policyStatement, error) {
+	name := strings.TrimSpace(grant.TableBucket)
+	if name == "" {
+		return nil, fmt.Errorf("tableBucket is required")
+	}
+	catalog := append([]string{}, tableBucketReadCatalogActions...)
+	objects := append([]string{}, tableBucketReadObjectActions...)
+	switch grant.Access {
+	case seaweedv1.TableBucketAccessReadOnly:
+	case seaweedv1.TableBucketAccessReadWrite:
+		catalog = append(catalog, tableBucketWriteCatalogActions...)
+		objects = append(objects, tableBucketWriteObjectActions...)
+	default:
+		return nil, fmt.Errorf("access must be ReadOnly or ReadWrite")
+	}
+	sid := "tablebucket-" + name + "-" + strings.ToLower(string(grant.Access))
+	return []policyStatement{
+		{
+			Sid:      sid + "-catalog",
+			Effect:   string(seaweedv1.S3PolicyEffectAllow),
+			Action:   catalog,
+			Resource: []string{s3TablesARNPrefix + name, s3TablesARNPrefix + name + "/*"},
+		},
+		{
+			Sid:      sid + "-objects",
+			Effect:   string(seaweedv1.S3PolicyEffectAllow),
+			Action:   objects,
+			Resource: []string{s3ARNPrefix + name, s3ARNPrefix + name + "/*"},
+		},
+	}, nil
 }
 
 // expandResources turns each resource entry into a full S3 ARN. Entries that

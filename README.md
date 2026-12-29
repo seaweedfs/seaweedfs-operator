@@ -19,6 +19,7 @@ Goals:
 - [x] Auto rolling upgrade and restart
 - [x] Ingress for volume server, filer and S3, to support HDFS, REST filer, S3 API and cross-cluster replication
 - [x] IAM (Identity and Access Management) service support for S3 API authentication and authorization
+- [x] Iceberg table buckets (`TableBucket`) with catalog and S3 endpoints in status (see [TABLEBUCKET_SUPPORT.md](TABLEBUCKET_SUPPORT.md))
 - [ ] Support all major cloud Kubernetes: AWS, Google, Azure
 - [x] Scheduled backup and restore: filer metadata snapshots + continuous data mirror to S3, Google Cloud Storage, Azure, Backblaze B2, or a PVC (see [BACKUP_SUPPORT.md](BACKUP_SUPPORT.md))
 - [ ] Put warm data to cloud storage tier: S3, Google Cloud Storage , Azure
@@ -973,11 +974,12 @@ underlying IAM object. Set `reclaimPolicy: Retain` to opt out.
   ```
 
 - **`S3Policy`** — an IAM policy. Author it as structured `statements`
-  (assembled into an AWS-style document) or supply a raw `policyDocument`
-  JSON string for full control — exactly one is required. In statements,
-  `actions` are S3 actions (`s3:GetObject`, …; `*` is shorthand for
-  `s3:*`) and `resources` accept bucket-relative shorthand (`my-bucket`,
-  `my-bucket/*`), expanded to `arn:aws:s3:::…` ARNs.
+  (assembled into an AWS-style document), `tableBucketAccess` grants for
+  Iceberg table buckets, or a raw `policyDocument` JSON string for full
+  control. `policyDocument` cannot be combined with the other two. In
+  statements, `actions` are S3 actions (`s3:GetObject`, …; `*` is
+  shorthand for `s3:*`) and `resources` accept bucket-relative shorthand
+  (`my-bucket`, `my-bucket/*`), expanded to `arn:aws:s3:::…` ARNs.
 
   ```yaml
   apiVersion: seaweed.seaweedfs.com/v1
@@ -1352,3 +1354,14 @@ with object buckets. A conflicting object/Iceberg bucket cannot be adopted as
 Vector, and deletion fails while indexes remain. Object versioning, Object Lock,
 quota, access grants and placement fields are rejected for Vector; manage its
 permissions with S3 Vectors IAM/bucket policies.
+
+### Iceberg table buckets
+
+Use the `TableBucket` resource to create and observe an Iceberg table
+bucket on a referenced Seaweed cluster. Enable `spec.filer.iceberg` so
+status can publish the catalog endpoint. The controller never adopts an
+existing table bucket, and deletion only removes a bucket the resource
+owns. Grant read-only or read-write access with
+`S3Policy.spec.tableBucketAccess`. See
+[TABLEBUCKET_SUPPORT.md](TABLEBUCKET_SUPPORT.md) and
+[the sample](config/samples/seaweed_v1_tablebucket.yaml).

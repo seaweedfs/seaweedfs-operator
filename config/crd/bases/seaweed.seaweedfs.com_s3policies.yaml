@@ -100,13 +100,38 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-type: atomic
+              tableBucketAccess:
+                items:
+                  properties:
+                    access:
+                      enum:
+                      - ReadOnly
+                      - ReadWrite
+                      type: string
+                    tableBucket:
+                      maxLength: 63
+                      minLength: 3
+                      pattern: ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$
+                      type: string
+                  required:
+                  - access
+                  - tableBucket
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - tableBucket
+                x-kubernetes-list-type: map
             required:
             - seaweedRef
             type: object
             x-kubernetes-validations:
-            - message: set exactly one of spec.statements or spec.policyDocument
-              rule: (has(self.statements) && size(self.statements) > 0) != (has(self.policyDocument)
-                && size(self.policyDocument) > 0)
+            - message: set spec.policyDocument alone, or at least one of spec.statements
+                and spec.tableBucketAccess
+              rule: '(has(self.policyDocument) && size(self.policyDocument) > 0) ?
+                (!(has(self.statements) && size(self.statements) > 0) && !(has(self.tableBucketAccess)
+                && size(self.tableBucketAccess) > 0)) : ((has(self.statements) &&
+                size(self.statements) > 0) || (has(self.tableBucketAccess) && size(self.tableBucketAccess)
+                > 0))'
           status:
             properties:
               conditions:

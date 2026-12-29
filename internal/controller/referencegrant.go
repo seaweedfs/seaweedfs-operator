@@ -43,6 +43,7 @@ const (
 	kindS3OIDCProvider  = "S3OIDCProvider"
 	kindS3Role          = "S3Role"
 	kindBucket          = "Bucket"
+	kindTableBucket     = "TableBucket"
 
 	kindSeaweedCSIDriver = "SeaweedCSIDriver"
 )

@@ -80,6 +80,46 @@ func TestBuildPolicyDocument_FromStatements(t *testing.T) {
 	}
 }
 
+func TestBuildPolicyDocument_TableBucketAccess(t *testing.T) {
+	spec := &seaweedv1.S3PolicySpec{
+		TableBucketAccess: []seaweedv1.S3PolicyTableBucketAccess{
+			{TableBucket: "analytics", Access: seaweedv1.TableBucketAccessReadOnly},
+			{TableBucket: "warehouse", Access: seaweedv1.TableBucketAccessReadWrite},
+		},
+	}
+	out, err := buildPolicyDocument(spec)
+	if err != nil {
+		t.Fatalf("buildPolicyDocument: %v", err)
+	}
+	var doc policyDocument
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(doc.Statement) != 4 {
+		t.Fatalf("got %d statements, want 4", len(doc.Statement))
+	}
+	if doc.Statement[0].Resource[0] != "arn:aws:s3tables:*:*:bucket/analytics" {
+		t.Fatalf("readonly catalog resource = %v", doc.Statement[0].Resource)
+	}
+	if doc.Statement[1].Resource[0] != "arn:aws:s3:::analytics" {
+		t.Fatalf("readonly object resource = %v", doc.Statement[1].Resource)
+	}
+	foundPut := false
+	for _, a := range doc.Statement[3].Action {
+		if a == "s3:PutObject" {
+			foundPut = true
+		}
+	}
+	if !foundPut {
+		t.Fatalf("read-write object actions missing PutObject: %v", doc.Statement[3].Action)
+	}
+	for _, a := range doc.Statement[1].Action {
+		if a == "s3:PutObject" {
+			t.Fatal("read-only grant included PutObject")
+		}
+	}
+}
+
 func TestBuildPolicyDocument_RawDocumentPassthrough(t *testing.T) {
 	raw := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:*","Resource":"*"}]}`
 	spec := &seaweedv1.S3PolicySpec{PolicyDocument: raw}

@@ -1,0 +1,38 @@
+# Provision an Iceberg table bucket on a Seaweed cluster that has
+# spec.filer.iceberg enabled. Status publishes the warehouse name, ARN,
+# Iceberg REST catalog endpoint, and S3 endpoint.
+apiVersion: seaweed.seaweedfs.com/v1
+kind: TableBucket
+metadata:
+  name: analytics
+  namespace: default
+spec:
+  seaweedRef:
+    name: seaweed-sample
+  reclaimPolicy: Retain
+---
+# Grant one identity read-only access to that table bucket. The generated
+# policy covers both the S3 Tables / Iceberg catalog API and S3 object reads.
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Policy
+metadata:
+  name: analytics-readonly
+  namespace: default
+spec:
+  seaweedRef:
+    name: seaweed-sample
+  tableBucketAccess:
+    - tableBucket: analytics
+      access: ReadOnly
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Policy
+metadata:
+  name: analytics-readwrite
+  namespace: default
+spec:
+  seaweedRef:
+    name: seaweed-sample
+  tableBucketAccess:
+    - tableBucket: analytics
+      access: ReadWrite

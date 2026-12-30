@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"google.golang.org/grpc"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -572,6 +573,46 @@ func TestTableBucketConflictHolders(t *testing.T) {
 			}
 			if (owner != nil) != tc.conflict {
 				t.Fatalf("conflict = %v, want %v", owner != nil, tc.conflict)
+			}
+		})
+	}
+}
+
+func TestTableBucketDeleteWithTheOwnerTag(t *testing.T) {
+	now := metav1.Now()
+	for _, tc := range []struct {
+		name, recorded, tag string
+		deletes             int
+	}{
+		{"create was never recorded", "", "uid-1", 1},
+		{"bucket was replaced", "analytics", "uid-2", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tb := &seaweedv1.TableBucket{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "analytics", Namespace: "seaweedfs", UID: "uid-1",
+					Finalizers: []string{TableBucketFinalizer}, DeletionTimestamp: &now,
+				},
+				Spec: seaweedv1.TableBucketSpec{
+					SeaweedRef:    seaweedv1.SeaweedReference{Name: "lake"},
+					ReclaimPolicy: seaweedv1.TableBucketReclaimDelete,
+				},
+				Status: seaweedv1.TableBucketStatus{TableBucketName: tc.recorded},
+			}
+			admin := &fakeTableBucketAdmin{}
+			if _, err := admin.CreateTableBucket(t.Context(), "analytics", tc.tag); err != nil {
+				t.Fatal(err)
+			}
+			r, cli := newTableBucketReconciler(t, admin, tb, icebergSeaweed())
+			key := client.ObjectKeyFromObject(tb)
+			if _, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: key}); err != nil {
+				t.Fatal(err)
+			}
+			if len(admin.deletes) != tc.deletes {
+				t.Fatalf("deletes = %v, want %d", admin.deletes, tc.deletes)
+			}
+			if err := cli.Get(t.Context(), key, &seaweedv1.TableBucket{}); !apierrors.IsNotFound(err) {
+				t.Fatalf("finalizer not released: %v", err)
 			}
 		})
 	}

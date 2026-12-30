@@ -281,77 +281,29 @@ func (r *TableBucketReconciler) handleDeletion(ctx context.Context, tb *seaweedv
 
 	tb.Status.Phase = seaweedv1.TableBucketPhaseTerminating
 
-	// Only delete a bucket this CR owns. Status.TableBucketName is empty
-	// when creation was refused, so a conflicting CR cannot delete another
-	// namespace's table bucket. The create-time owner tag covers the case
-	// where create succeeded and the status write did not.
-	owned := tb.Status.TableBucketName
-	if owned == "" && tb.Spec.ReclaimPolicy == seaweedv1.TableBucketReclaimDelete && admin != nil {
-		ok, ownErr := tableBucketOwnedBy(ctx, admin, tb.ResolvedName(), tb)
-		if ownErr != nil && !errors.Is(ownErr, ErrTableBucketNotFound) {
-			r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "DeleteFailed", ownErr.Error())
+	// Only the bucket with this CR's owner tag is deleted. One of the same
+	// name that someone else created is left alone, and there is nothing to
+	// wait for.
+	if tb.Spec.ReclaimPolicy == seaweedv1.TableBucketReclaimDelete {
+		name := provisionedName(tb.Status.TableBucketName, tb.ResolvedName())
+		owned, err := tableBucketOwnedBy(ctx, admin, name, tb)
+		if err == nil && owned {
+			err = admin.DeleteTableBucket(ctx, name)
+		}
+		if errors.Is(err, ErrTableBucketNotEmpty) {
+			r.setCondition(tb, seaweedv1.TableBucketConditionDeleteBlocked, metav1.ConditionTrue, "NotEmpty",
+				"table bucket still contains namespaces or tables; drop them or flip reclaimPolicy to Retain")
 			if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
 				log.Error(updateErr, "status update during deletion")
 			}
-			return ctrl.Result{}, ownErr
+			return ctrl.Result{RequeueAfter: requeueAfterTransient}, nil
 		}
-		if ok {
-			owned = tb.ResolvedName()
-		}
-	}
-	if tb.Spec.ReclaimPolicy == seaweedv1.TableBucketReclaimDelete && owned != "" {
-		got, err := admin.GetTableBucket(ctx, owned)
-		switch {
-		case errors.Is(err, ErrTableBucketNotFound):
-			// Already gone.
-		case err != nil:
+		if err != nil && !errors.Is(err, ErrTableBucketNotFound) {
 			r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "DeleteFailed", err.Error())
 			if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
 				log.Error(updateErr, "status update during deletion")
 			}
 			return ctrl.Result{}, err
-		default:
-			// Re-check ownership: refuse to delete a bucket whose live
-			// name does not match the name this CR recorded.
-			if got != nil && got.Name != "" && got.Name != owned {
-				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "OwnershipMismatch",
-					fmt.Sprintf("live table bucket name %q does not match owned name %q; refusing to delete", got.Name, owned))
-				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
-					log.Error(updateErr, "status update during deletion")
-				}
-				return ctrl.Result{RequeueAfter: requeueAfterTransient}, nil
-			}
-			ownedBySelf, ownErr := tableBucketOwnedBy(ctx, admin, owned, tb)
-			if ownErr != nil && !errors.Is(ownErr, ErrTableBucketNotFound) {
-				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "DeleteFailed", ownErr.Error())
-				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
-					log.Error(updateErr, "status update during deletion")
-				}
-				return ctrl.Result{}, ownErr
-			}
-			if !ownedBySelf {
-				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "OwnershipMismatch",
-					fmt.Sprintf("live table bucket %q is not tagged as created by this resource; refusing to delete", owned))
-				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
-					log.Error(updateErr, "status update during deletion")
-				}
-				return ctrl.Result{RequeueAfter: requeueAfterTransient}, nil
-			}
-			if err := admin.DeleteTableBucket(ctx, owned); err != nil && !errors.Is(err, ErrTableBucketNotFound) {
-				if errors.Is(err, ErrTableBucketNotEmpty) {
-					r.setCondition(tb, seaweedv1.TableBucketConditionDeleteBlocked, metav1.ConditionTrue, "NotEmpty",
-						"table bucket still contains namespaces or tables; drop them or flip reclaimPolicy to Retain")
-					if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
-						log.Error(updateErr, "status update during deletion")
-					}
-					return ctrl.Result{RequeueAfter: requeueAfterTransient}, nil
-				}
-				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "DeleteFailed", err.Error())
-				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
-					log.Error(updateErr, "status update during deletion")
-				}
-				return ctrl.Result{}, err
-			}
 		}
 	}
 

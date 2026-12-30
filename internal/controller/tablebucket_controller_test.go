@@ -526,3 +526,53 @@ func TestTableBucketRefusesReplacementBucket(t *testing.T) {
 		t.Fatalf("phase = %s", got.Status.Phase)
 	}
 }
+
+func TestTableBucketConflictHolders(t *testing.T) {
+	newTB := func(ns string, age time.Duration, recorded string) *seaweedv1.TableBucket {
+		return &seaweedv1.TableBucket{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "analytics", Namespace: ns, Finalizers: []string{TableBucketFinalizer},
+				CreationTimestamp: metav1.NewTime(time.Now().Add(-age)),
+			},
+			Spec:   seaweedv1.TableBucketSpec{SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "seaweedfs"}},
+			Status: seaweedv1.TableBucketStatus{TableBucketName: recorded},
+		}
+	}
+	grant := &seaweedv1.ResourceReferenceGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow", Namespace: "seaweedfs"},
+		Spec: seaweedv1.ResourceReferenceGrantSpec{
+			From: []seaweedv1.ReferenceGrantFrom{{Group: groupSeaweed, Kind: kindTableBucket, Namespace: "granted"}},
+			To:   []seaweedv1.ReferenceGrantTo{{Group: groupSeaweed, Kind: kindSeaweed}},
+		},
+	}
+	now := metav1.Now()
+	deleting := newTB("granted", 0, "analytics")
+	deleting.DeletionTimestamp = &now
+	deletingUnrecorded := newTB("granted", time.Hour, "")
+	deletingUnrecorded.DeletionTimestamp = &now
+
+	for _, tc := range []struct {
+		name       string
+		self, peer *seaweedv1.TableBucket
+		conflict   bool
+	}{
+		{"older permitted claimant wins", newTB("seaweedfs", 0, ""), newTB("granted", time.Hour, ""), true},
+		{"older claimant without a grant", newTB("seaweedfs", 0, ""), newTB("denied", time.Hour, ""), false},
+		{"holder whose grant was revoked", newTB("seaweedfs", time.Hour, ""), newTB("denied", 0, "analytics"), true},
+		{"younger holder", newTB("seaweedfs", time.Hour, ""), newTB("granted", 0, "analytics"), true},
+		{"holder is not displaced by an older claimant", newTB("seaweedfs", 0, "analytics"), newTB("granted", time.Hour, ""), false},
+		{"holder being deleted", newTB("seaweedfs", time.Hour, ""), deleting, true},
+		{"claimant being deleted", newTB("seaweedfs", 0, ""), deletingUnrecorded, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, cli := newTableBucketReconciler(t, nil, tc.self, tc.peer, grant)
+			owner, err := tableBucketConflict(t.Context(), cli, tc.self, "analytics")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (owner != nil) != tc.conflict {
+				t.Fatalf("conflict = %v, want %v", owner != nil, tc.conflict)
+			}
+		})
+	}
+}

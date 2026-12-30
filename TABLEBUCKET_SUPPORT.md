@@ -74,9 +74,10 @@ not own:
   `TableBucketAlreadyExists`. There is no adopt flag. A bucket this CR
   created is recognized by a create-time owner tag when the following
   status write did not land.
-- Table bucket names are global to the cluster. The oldest `TableBucket`
-  claiming a name owns it. A later CR in another namespace stays Failed
-  with `Conflict` and never creates or deletes the bucket. A CR that is
+- Table bucket names are global to the cluster. The `TableBucket`
+  that created the bucket owns the name, otherwise the oldest one claiming
+  it. Any other CR stays Failed with `Conflict` and never creates or deletes
+  the bucket. A CR that is
   not permitted to reference the cluster does not reserve the name.
 - On deletion, `reclaimPolicy: Delete` removes the bucket only when
   `status.tableBucketName` is set or the create-time owner tag matches

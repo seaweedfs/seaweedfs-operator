@@ -62,13 +62,21 @@ func tableBucketClaimants(ctx context.Context, c client.Client, self *seaweedv1.
 	return out, nil
 }
 
+// tableBucketConflict returns the TableBucket that keeps self from using name:
+// the one that recorded it, whatever its age, else the oldest claimant.
 func tableBucketConflict(ctx context.Context, c client.Client, self *seaweedv1.TableBucket, name string) (*seaweedv1.TableBucket, error) {
+	if self.Status.TableBucketName == name {
+		return nil, nil
+	}
 	peers, err := tableBucketClaimants(ctx, c, self, name)
 	if err != nil {
 		return nil, err
 	}
 	var winner *seaweedv1.TableBucket
 	for _, peer := range peers {
+		if peer.Status.TableBucketName == name {
+			return peer, nil
+		}
 		if winner == nil || claimPrecedes(peer, winner) {
 			winner = peer
 		}

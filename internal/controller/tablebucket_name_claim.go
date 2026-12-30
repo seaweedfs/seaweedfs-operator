@@ -37,11 +37,25 @@ func tableBucketClaimants(ctx context.Context, c client.Client, self *seaweedv1.
 		if peer.Namespace == self.Namespace && peer.Name == self.Name {
 			continue
 		}
-		if !peer.DeletionTimestamp.IsZero() {
+		if !peer.DeletionTimestamp.IsZero() && peer.Status.TableBucketName == "" {
 			continue
 		}
 		if peer.ResolvedName() != name || seaweedRefKey(peer.Spec.SeaweedRef, peer.Namespace) != cluster {
 			continue
+		}
+		holds := peer.Status.TableBucketName == name
+		if !holds {
+			// A peer not permitted to reference the cluster can never
+			// provision, so it must not squat a name others could use.
+			// Recorded ownership stays protected even if the grant is
+			// later revoked.
+			permitted, err := seaweedRefPermitted(ctx, c, peer.Spec.SeaweedRef, kindTableBucket, peer.Namespace)
+			if err != nil {
+				return nil, err
+			}
+			if !permitted {
+				continue
+			}
 		}
 		out = append(out, peer)
 	}

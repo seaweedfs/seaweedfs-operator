@@ -30,12 +30,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	corev1 "k8s.io/api/core/v1"
+
 	seaweedv1 "github.com/seaweedfs/seaweedfs-operator/api/v1"
 	"github.com/seaweedfs/seaweedfs/weed/s3api/s3tables"
 )
 
 type fakeTableBucketAdmin struct {
 	buckets   map[string]*s3tables.GetTableBucketResponse
+	tags      map[string]map[string]string
 	createErr error
 	deleteErr error
 	creates   int
@@ -53,7 +56,7 @@ func (f *fakeTableBucketAdmin) GetTableBucket(_ context.Context, name string) (*
 	return got, nil
 }
 
-func (f *fakeTableBucketAdmin) CreateTableBucket(_ context.Context, name string) (string, error) {
+func (f *fakeTableBucketAdmin) CreateTableBucket(_ context.Context, name, ownerUID string) (string, error) {
 	f.creates++
 	if f.createErr != nil {
 		return "", f.createErr
@@ -66,7 +69,30 @@ func (f *fakeTableBucketAdmin) CreateTableBucket(_ context.Context, name string)
 	}
 	arn := "arn:aws:s3tables:::bucket/" + name
 	f.buckets[name] = &s3tables.GetTableBucketResponse{Name: name, ARN: arn, Format: s3tables.FormatIceberg}
+	if ownerUID != "" {
+		if f.tags == nil {
+			f.tags = map[string]map[string]string{}
+		}
+		f.tags[name] = map[string]string{TableBucketOwnerUIDTag: ownerUID}
+	}
 	return arn, nil
+}
+
+func (f *fakeTableBucketAdmin) ListTableBucketTags(_ context.Context, name string) (map[string]string, error) {
+	if f.buckets == nil {
+		return nil, ErrTableBucketNotFound
+	}
+	if _, ok := f.buckets[name]; !ok {
+		return nil, ErrTableBucketNotFound
+	}
+	if f.tags == nil || f.tags[name] == nil {
+		return map[string]string{}, nil
+	}
+	out := make(map[string]string, len(f.tags[name]))
+	for k, v := range f.tags[name] {
+		out[k] = v
+	}
+	return out, nil
 }
 
 func (f *fakeTableBucketAdmin) DeleteTableBucket(_ context.Context, name string) error {
@@ -76,6 +102,9 @@ func (f *fakeTableBucketAdmin) DeleteTableBucket(_ context.Context, name string)
 	}
 	if f.buckets != nil {
 		delete(f.buckets, name)
+	}
+	if f.tags != nil {
+		delete(f.tags, name)
 	}
 	return nil
 }
@@ -99,6 +128,7 @@ func icebergSeaweed() *seaweedv1.Seaweed {
 			Master: &seaweedv1.MasterSpec{Replicas: 1},
 			Filer: &seaweedv1.FilerSpec{
 				Replicas: 1,
+				S3:       &seaweedv1.S3Config{Enabled: true},
 				Iceberg:  &seaweedv1.IcebergConfig{Enabled: true},
 			},
 			S3: &seaweedv1.S3GatewaySpec{Replicas: 1},
@@ -126,7 +156,7 @@ func newTableBucketReconciler(t *testing.T, admin TableBucketAdmin, objs ...clie
 
 func TestTableBucketCreatesAndPublishesEndpoints(t *testing.T) {
 	tb := &seaweedv1.TableBucket{
-		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", Finalizers: []string{TableBucketFinalizer}},
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", UID: "uid-create", Finalizers: []string{TableBucketFinalizer}},
 		Spec: seaweedv1.TableBucketSpec{
 			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "seaweedfs"},
 		},
@@ -167,7 +197,7 @@ func TestTableBucketCreatesAndPublishesEndpoints(t *testing.T) {
 
 func TestTableBucketRefusesForeignBucket(t *testing.T) {
 	tb := &seaweedv1.TableBucket{
-		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", Finalizers: []string{TableBucketFinalizer}},
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", UID: "uid-foreign", Finalizers: []string{TableBucketFinalizer}},
 		Spec: seaweedv1.TableBucketSpec{
 			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "apps"},
 		},
@@ -235,6 +265,7 @@ func TestTableBucketDeleteOwnedBucket(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              "analytics",
 			Namespace:         "apps",
+			UID:               "uid-delete",
 			Finalizers:        []string{TableBucketFinalizer},
 			DeletionTimestamp: &now,
 		},
@@ -246,9 +277,14 @@ func TestTableBucketDeleteOwnedBucket(t *testing.T) {
 	}
 	sw := icebergSeaweed()
 	sw.Namespace = "apps"
-	admin := &fakeTableBucketAdmin{buckets: map[string]*s3tables.GetTableBucketResponse{
-		"analytics": {Name: "analytics", ARN: "arn:aws:s3tables:::bucket/analytics"},
-	}}
+	admin := &fakeTableBucketAdmin{
+		buckets: map[string]*s3tables.GetTableBucketResponse{
+			"analytics": {Name: "analytics", ARN: "arn:aws:s3tables:::bucket/analytics"},
+		},
+		tags: map[string]map[string]string{
+			"analytics": {TableBucketOwnerUIDTag: "uid-delete"},
+		},
+	}
 	r, _ := newTableBucketReconciler(t, admin, tb, sw)
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "apps", Name: "analytics"}}); err != nil {
 		t.Fatal(err)
@@ -311,5 +347,182 @@ func TestTableBucketClientEndpoints(t *testing.T) {
 	}
 	if s3 != "http://lake-s3.seaweedfs.svc:8333" {
 		t.Fatalf("s3 = %q", s3)
+	}
+
+	httpsPort := int32(8334)
+	sw.Spec.S3.HTTPSPort = &httpsPort
+	sw.Spec.S3.HTTPSOnly = true
+	sw.Spec.S3.TLSSecret = &corev1.LocalObjectReference{Name: "s3-tls"}
+	_, s3, _ = tableBucketClientEndpoints(sw)
+	if s3 != "https://lake-s3.seaweedfs.svc:8334" {
+		t.Fatalf("httpsOnly s3 = %q", s3)
+	}
+}
+
+func TestTableBucketRecoversOwnCreateAfterLostStatus(t *testing.T) {
+	tb := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", UID: "uid-recover", Finalizers: []string{TableBucketFinalizer}},
+		Spec: seaweedv1.TableBucketSpec{
+			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "apps"},
+		},
+	}
+	sw := icebergSeaweed()
+	sw.Namespace = "apps"
+	admin := &fakeTableBucketAdmin{
+		buckets: map[string]*s3tables.GetTableBucketResponse{
+			"analytics": {Name: "analytics", ARN: "arn:aws:s3tables:::bucket/analytics", Format: s3tables.FormatIceberg},
+		},
+		tags: map[string]map[string]string{
+			"analytics": {TableBucketOwnerUIDTag: "uid-recover"},
+		},
+	}
+	r, cli := newTableBucketReconciler(t, admin, tb, sw)
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "apps", Name: "analytics"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got seaweedv1.TableBucket
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: "apps", Name: "analytics"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != seaweedv1.TableBucketPhaseReady {
+		t.Fatalf("phase = %s", got.Status.Phase)
+	}
+	if got.Status.TableBucketName != "analytics" {
+		t.Fatalf("did not recover ownership: %q", got.Status.TableBucketName)
+	}
+	if admin.creates != 0 {
+		t.Fatalf("recreated owned bucket")
+	}
+}
+
+func TestTableBucketForbiddenPeerDoesNotClaimName(t *testing.T) {
+	older := metav1.NewTime(time.Now().Add(-time.Hour))
+	squatter := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "team-a", CreationTimestamp: older},
+		Spec:       seaweedv1.TableBucketSpec{SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "seaweedfs"}},
+	}
+	challenger := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "analytics",
+			Namespace:         "team-b",
+			UID:               "uid-challenger",
+			CreationTimestamp: metav1.Now(),
+			Finalizers:        []string{TableBucketFinalizer},
+		},
+		Spec: seaweedv1.TableBucketSpec{SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "seaweedfs"}},
+	}
+	grant := &seaweedv1.ResourceReferenceGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: "allow-b", Namespace: "seaweedfs"},
+		Spec: seaweedv1.ResourceReferenceGrantSpec{
+			From: []seaweedv1.ReferenceGrantFrom{
+				{Group: groupSeaweed, Kind: kindTableBucket, Namespace: "team-b"},
+			},
+			To: []seaweedv1.ReferenceGrantTo{{Group: groupSeaweed, Kind: kindSeaweed}},
+		},
+	}
+	admin := &fakeTableBucketAdmin{}
+	r, cli := newTableBucketReconciler(t, admin, squatter, challenger, icebergSeaweed(), grant)
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "team-b", Name: "analytics"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got seaweedv1.TableBucket
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: "team-b", Name: "analytics"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != seaweedv1.TableBucketPhaseReady {
+		t.Fatalf("phase = %s", got.Status.Phase)
+	}
+	if admin.creates != 1 {
+		t.Fatalf("creates = %d", admin.creates)
+	}
+}
+
+func TestTableBucketRetainDeleteSkipsClusterCredentials(t *testing.T) {
+	now := metav1.Now()
+	tb := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "analytics",
+			Namespace:         "apps",
+			Finalizers:        []string{TableBucketFinalizer},
+			DeletionTimestamp: &now,
+		},
+		Spec: seaweedv1.TableBucketSpec{
+			SeaweedRef:    seaweedv1.SeaweedReference{Name: "lake", Namespace: "apps"},
+			ReclaimPolicy: seaweedv1.TableBucketReclaimRetain,
+		},
+		Status: seaweedv1.TableBucketStatus{TableBucketName: "analytics"},
+	}
+	sw := icebergSeaweed()
+	sw.Namespace = "apps"
+	r, cli := newTableBucketReconciler(t, &fakeTableBucketAdmin{}, tb, sw)
+	r.AdminFactory = func(string, string, grpc.DialOption, logr.Logger) (TableBucketAdmin, error) {
+		t.Fatal("Retain deletion must not load cluster credentials")
+		return nil, nil
+	}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "apps", Name: "analytics"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got seaweedv1.TableBucket
+	err := cli.Get(context.Background(), types.NamespacedName{Namespace: "apps", Name: "analytics"}, &got)
+	if err == nil && controllerutil.ContainsFinalizer(&got, TableBucketFinalizer) {
+		t.Fatal("finalizer still present")
+	}
+}
+
+func TestTableBucketCatalogPendingWithoutFilerS3(t *testing.T) {
+	tb := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", UID: "uid-nos3", Finalizers: []string{TableBucketFinalizer}},
+		Spec: seaweedv1.TableBucketSpec{
+			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "apps"},
+		},
+	}
+	sw := icebergSeaweed()
+	sw.Namespace = "apps"
+	sw.Spec.Filer.S3 = nil
+	admin := &fakeTableBucketAdmin{}
+	r, cli := newTableBucketReconciler(t, admin, tb, sw)
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "apps", Name: "analytics"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got seaweedv1.TableBucket
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: "apps", Name: "analytics"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != seaweedv1.TableBucketPhasePending {
+		t.Fatalf("phase = %s", got.Status.Phase)
+	}
+	if got.Status.CatalogEndpoint != "" {
+		t.Fatalf("catalog = %q", got.Status.CatalogEndpoint)
+	}
+}
+
+func TestTableBucketRefusesReplacementBucket(t *testing.T) {
+	tb := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics", Namespace: "apps", UID: "uid-original", Finalizers: []string{TableBucketFinalizer}},
+		Spec: seaweedv1.TableBucketSpec{
+			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake", Namespace: "apps"},
+		},
+		Status: seaweedv1.TableBucketStatus{TableBucketName: "analytics"},
+	}
+	sw := icebergSeaweed()
+	sw.Namespace = "apps"
+	admin := &fakeTableBucketAdmin{
+		buckets: map[string]*s3tables.GetTableBucketResponse{
+			"analytics": {Name: "analytics", ARN: "arn:aws:s3tables:::bucket/analytics", Format: s3tables.FormatIceberg},
+		},
+		tags: map[string]map[string]string{
+			"analytics": {TableBucketOwnerUIDTag: "uid-replacement"},
+		},
+	}
+	r, cli := newTableBucketReconciler(t, admin, tb, sw)
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "apps", Name: "analytics"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got seaweedv1.TableBucket
+	if err := cli.Get(context.Background(), types.NamespacedName{Namespace: "apps", Name: "analytics"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != seaweedv1.TableBucketPhaseFailed {
+		t.Fatalf("phase = %s", got.Status.Phase)
 	}
 }

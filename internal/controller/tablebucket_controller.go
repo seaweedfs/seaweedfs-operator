@@ -81,6 +81,8 @@ func (r *TableBucketReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			r.setCondition(&tb, seaweedv1.TableBucketConditionClusterRefForbidden, metav1.ConditionTrue, "ReferenceGrantMissing",
 				seaweedRefDeniedMessage(tb.Spec.SeaweedRef, kindTableBucket, tb.Namespace))
 			tb.Status.Phase = seaweedv1.TableBucketPhasePending
+			r.setCondition(&tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "ReferenceGrantMissing",
+				seaweedRefDeniedMessage(tb.Spec.SeaweedRef, kindTableBucket, tb.Namespace))
 			if updateErr := r.Status().Update(ctx, &tb); updateErr != nil {
 				return ctrl.Result{}, updateErr
 			}
@@ -111,6 +113,8 @@ func (r *TableBucketReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			r.setCondition(&tb, seaweedv1.TableBucketConditionClusterReachable, metav1.ConditionFalse, "ClusterRefNotFound",
 				fmt.Sprintf("Seaweed %q not found in namespace %q", tb.Spec.SeaweedRef.Name, seaweedNS))
 			tb.Status.Phase = seaweedv1.TableBucketPhasePending
+			r.setCondition(&tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "ClusterRefNotFound",
+				fmt.Sprintf("Seaweed %q not found in namespace %q", tb.Spec.SeaweedRef.Name, seaweedNS))
 			if updateErr := r.Status().Update(ctx, &tb); updateErr != nil {
 				log.Error(updateErr, "status update")
 			}
@@ -128,6 +132,12 @@ func (r *TableBucketReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if !s3tables.IsValidBucketName(name) && tb.DeletionTimestamp.IsZero() {
 		return r.failPhase(ctx, &tb, seaweedv1.TableBucketPhaseFailed, "InvalidName",
 			fmt.Sprintf("table bucket name %q is not valid", name))
+	}
+
+	// Retain never talks to the cluster. Skip credential loading so a
+	// malformed TLS Secret cannot trap the finalizer.
+	if !tb.DeletionTimestamp.IsZero() && tb.Spec.ReclaimPolicy != seaweedv1.TableBucketReclaimDelete {
+		return r.handleDeletion(ctx, &tb, nil)
 	}
 
 	masters := getMasterPeersString(&seaweed)
@@ -171,27 +181,50 @@ func (r *TableBucketReconciler) reconcileTableBucket(ctx context.Context, tb *se
 	}
 
 	// Never adopt. A bucket that exists while this CR has not recorded a
-	// name was created by someone else — another TableBucket, weed shell,
-	// or a previous CR deleted under Retain.
-	if exists && tb.Status.TableBucketName == "" {
-		r.setCondition(tb, seaweedv1.TableBucketConditionAlreadyExists, metav1.ConditionTrue, "AlreadyExists",
-			fmt.Sprintf("a table bucket named %q already exists on cluster %q and was not created by this resource",
-				name, tb.Spec.SeaweedRef.Name))
-		return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "TableBucketAlreadyExists",
-			fmt.Sprintf("table bucket %q already exists; this resource does not adopt existing buckets", name))
+	// name was created by someone else — unless the create-time owner tag
+	// matches this CR, which means our own create succeeded and the
+	// following status write did not.
+	if exists {
+		owned, ownErr := tableBucketOwnedBy(ctx, admin, name, tb)
+		if ownErr != nil {
+			return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "ExistsCheckFailed", ownErr.Error())
+		}
+		if !owned {
+			r.setCondition(tb, seaweedv1.TableBucketConditionAlreadyExists, metav1.ConditionTrue, "AlreadyExists",
+				fmt.Sprintf("a table bucket named %q already exists on cluster %q and was not created by this resource",
+					name, tb.Spec.SeaweedRef.Name))
+			return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "TableBucketAlreadyExists",
+				fmt.Sprintf("table bucket %q already exists; this resource does not adopt existing buckets", name))
+		}
+		if tb.Status.TableBucketName == "" {
+			log.Info("recovering table bucket ownership from create-time tag", "name", name)
+			tb.Status.TableBucketName = name
+		}
 	}
 
 	if !exists {
-		arn, createErr := admin.CreateTableBucket(ctx, name)
+		arn, createErr := admin.CreateTableBucket(ctx, name, string(tb.UID))
 		switch {
 		case createErr == nil:
 			log.Info("created table bucket", "name", name, "arn", arn)
 			tb.Status.TableBucketName = name
 			tb.Status.ARN = arn
+			// Persist the ownership claim before any later step so a
+			// conflict on the final status write cannot lose it.
+			if err := r.Status().Update(ctx, tb); err != nil {
+				return ctrl.Result{}, err
+			}
 		case errors.Is(createErr, ErrTableBucketAlreadyExists):
-			r.setCondition(tb, seaweedv1.TableBucketConditionAlreadyExists, metav1.ConditionTrue, "AlreadyExists",
-				fmt.Sprintf("table bucket %q was created by another agent between exists check and create", name))
-			return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "TableBucketAlreadyExists", createErr.Error())
+			owned, ownErr := tableBucketOwnedBy(ctx, admin, name, tb)
+			if ownErr != nil {
+				return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "ExistsCheckFailed", ownErr.Error())
+			}
+			if !owned {
+				r.setCondition(tb, seaweedv1.TableBucketConditionAlreadyExists, metav1.ConditionTrue, "AlreadyExists",
+					fmt.Sprintf("table bucket %q was created by another agent between exists check and create", name))
+				return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "TableBucketAlreadyExists", createErr.Error())
+			}
+			tb.Status.TableBucketName = name
 		case errors.Is(createErr, ErrTableBucketFormat):
 			return r.failPhase(ctx, tb, seaweedv1.TableBucketPhaseFailed, "FormatConflict", createErr.Error())
 		default:
@@ -216,11 +249,15 @@ func (r *TableBucketReconciler) reconcileTableBucket(ctx context.Context, tb *se
 	r.clearCondition(tb, seaweedv1.TableBucketConditionDeleteBlocked)
 
 	if !catalogOK {
-		r.setCondition(tb, seaweedv1.TableBucketConditionCatalogAvailable, metav1.ConditionFalse, "IcebergDisabled",
-			"enable spec.filer.iceberg on the referenced Seaweed cluster so clients can reach the Iceberg REST catalog")
+		reason := "IcebergDisabled"
+		msg := tableBucketCatalogUnavailableMessage(seaweed)
+		if seaweed.Spec.Filer != nil && seaweed.Spec.Filer.Iceberg != nil && seaweed.Spec.Filer.Iceberg.Enabled {
+			reason = "FilerS3Disabled"
+		}
+		r.setCondition(tb, seaweedv1.TableBucketConditionCatalogAvailable, metav1.ConditionFalse, reason, msg)
 		tb.Status.Phase = seaweedv1.TableBucketPhasePending
-		r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "IcebergDisabled",
-			"table bucket exists; Iceberg catalog is not enabled on the filer")
+		r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, reason,
+			"table bucket exists; Iceberg catalog is not served on the filer")
 	} else {
 		r.setCondition(tb, seaweedv1.TableBucketConditionCatalogAvailable, metav1.ConditionTrue, "Enabled", "")
 		tb.Status.Phase = seaweedv1.TableBucketPhaseReady
@@ -246,8 +283,22 @@ func (r *TableBucketReconciler) handleDeletion(ctx context.Context, tb *seaweedv
 
 	// Only delete a bucket this CR owns. Status.TableBucketName is empty
 	// when creation was refused, so a conflicting CR cannot delete another
-	// namespace's table bucket.
+	// namespace's table bucket. The create-time owner tag covers the case
+	// where create succeeded and the status write did not.
 	owned := tb.Status.TableBucketName
+	if owned == "" && tb.Spec.ReclaimPolicy == seaweedv1.TableBucketReclaimDelete && admin != nil {
+		ok, ownErr := tableBucketOwnedBy(ctx, admin, tb.ResolvedName(), tb)
+		if ownErr != nil && !errors.Is(ownErr, ErrTableBucketNotFound) {
+			r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "DeleteFailed", ownErr.Error())
+			if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
+				log.Error(updateErr, "status update during deletion")
+			}
+			return ctrl.Result{}, ownErr
+		}
+		if ok {
+			owned = tb.ResolvedName()
+		}
+	}
 	if tb.Spec.ReclaimPolicy == seaweedv1.TableBucketReclaimDelete && owned != "" {
 		got, err := admin.GetTableBucket(ctx, owned)
 		switch {
@@ -265,6 +316,22 @@ func (r *TableBucketReconciler) handleDeletion(ctx context.Context, tb *seaweedv
 			if got != nil && got.Name != "" && got.Name != owned {
 				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "OwnershipMismatch",
 					fmt.Sprintf("live table bucket name %q does not match owned name %q; refusing to delete", got.Name, owned))
+				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
+					log.Error(updateErr, "status update during deletion")
+				}
+				return ctrl.Result{RequeueAfter: requeueAfterTransient}, nil
+			}
+			ownedBySelf, ownErr := tableBucketOwnedBy(ctx, admin, owned, tb)
+			if ownErr != nil && !errors.Is(ownErr, ErrTableBucketNotFound) {
+				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "DeleteFailed", ownErr.Error())
+				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
+					log.Error(updateErr, "status update during deletion")
+				}
+				return ctrl.Result{}, ownErr
+			}
+			if !ownedBySelf {
+				r.setCondition(tb, seaweedv1.TableBucketConditionReady, metav1.ConditionFalse, "OwnershipMismatch",
+					fmt.Sprintf("live table bucket %q is not tagged as created by this resource; refusing to delete", owned))
 				if updateErr := r.Status().Update(ctx, tb); updateErr != nil {
 					log.Error(updateErr, "status update during deletion")
 				}
@@ -318,6 +385,17 @@ func (r *TableBucketReconciler) setCondition(tb *seaweedv1.TableBucket, condType
 
 func (r *TableBucketReconciler) clearCondition(tb *seaweedv1.TableBucket, condType string) {
 	meta.RemoveStatusCondition(&tb.Status.Conditions, condType)
+}
+
+func tableBucketOwnedBy(ctx context.Context, admin TableBucketAdmin, name string, tb *seaweedv1.TableBucket) (bool, error) {
+	if tb.UID == "" {
+		return false, nil
+	}
+	tags, err := admin.ListTableBucketTags(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	return tags[TableBucketOwnerUIDTag] == string(tb.UID), nil
 }
 
 func closeTableBucketAdmin(admin TableBucketAdmin, log logr.Logger) {

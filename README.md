@@ -1358,8 +1358,8 @@ permissions with S3 Vectors IAM/bucket policies.
 ### Iceberg table buckets
 
 Use the `TableBucket` resource to create and observe an Iceberg table
-bucket on a referenced Seaweed cluster. Enable `spec.filer.iceberg` so
-status can publish the catalog endpoint. The controller never adopts an
+bucket on a referenced Seaweed cluster. Enable `spec.filer.iceberg` and
+`spec.filer.s3` so status can publish the catalog endpoint. The controller never adopts an
 existing table bucket, and deletion only removes a bucket the resource
 owns. Grant read-only or read-write access with
 `S3Policy.spec.tableBucketAccess`. See

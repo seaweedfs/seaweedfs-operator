@@ -7,12 +7,15 @@ Kubernetes object instead of running `weed shell` by hand.
 ## Cluster requirements
 
 The referenced cluster must run a filer. Enable the Iceberg REST catalog on
-that filer so clients have an endpoint to call:
+that filer so clients have an endpoint to call. The filer starts that
+listener only with embedded S3, so `spec.filer.s3.enabled` is required:
 
 ```yaml
 spec:
   filer:
     replicas: 1
+    s3:
+      enabled: true
     iceberg:
       enabled: true
   s3:
@@ -68,13 +71,18 @@ not own:
 
 - If the name already exists on the cluster and this resource has not
   recorded `status.tableBucketName`, reconcile fails with
-  `TableBucketAlreadyExists`. There is no adopt flag.
+  `TableBucketAlreadyExists`. There is no adopt flag. A bucket this CR
+  created is recognized by a create-time owner tag when the following
+  status write did not land.
 - Table bucket names are global to the cluster. The oldest `TableBucket`
   claiming a name owns it. A later CR in another namespace stays Failed
-  with `Conflict` and never creates or deletes the bucket.
+  with `Conflict` and never creates or deletes the bucket. A CR that is
+  not permitted to reference the cluster does not reserve the name.
 - On deletion, `reclaimPolicy: Delete` removes the bucket only when
-  `status.tableBucketName` is set. A CR that never owned the bucket just
-  drops its finalizer.
+  `status.tableBucketName` is set or the create-time owner tag matches
+  this CR. A CR that never owned the bucket just drops its finalizer.
+  `reclaimPolicy: Retain` drops the finalizer without contacting the
+  cluster.
 - SeaweedFS refuses to delete a table bucket that still contains
   namespaces or tables. The controller sets `DeleteBlocked` and retries.
 
@@ -116,7 +124,8 @@ maintenance configuration is empty).
 ## Limitations
 
 - The Iceberg catalog endpoint is published only when
-  `spec.filer.iceberg` is enabled. The table bucket can still be created
+  `spec.filer.iceberg` is enabled and `spec.filer.s3.enabled` starts the
+  filer's embedded S3 server. The table bucket can still be created
   before that; the resource stays Pending with `CatalogAvailable=False`.
 - Standalone `spec.s3` gateways are not given an Iceberg listener by this
   operator; enable the catalog on the filer.

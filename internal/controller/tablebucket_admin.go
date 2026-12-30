@@ -27,11 +27,17 @@ import (
 	"github.com/seaweedfs/seaweedfs/weed/s3api/s3tables"
 )
 
+// TableBucketOwnerUIDTag is stored on a table bucket at create time so a
+// later reconcile can recognize a bucket this CR created even if the
+// following status write never landed.
+const TableBucketOwnerUIDTag = "seaweedfs.com/tablebucket-uid"
+
 // TableBucketAdmin is the surface the TableBucket reconciler uses to drive
 // S3 Tables on a Seaweed cluster. Tests inject a fake.
 type TableBucketAdmin interface {
 	GetTableBucket(ctx context.Context, name string) (*s3tables.GetTableBucketResponse, error)
-	CreateTableBucket(ctx context.Context, name string) (string, error)
+	CreateTableBucket(ctx context.Context, name, ownerUID string) (string, error)
+	ListTableBucketTags(ctx context.Context, name string) (map[string]string, error)
 	DeleteTableBucket(ctx context.Context, name string) error
 }
 
@@ -45,9 +51,12 @@ var (
 	ErrTableBucketFormat        = errors.New("bucket exists with a different format")
 )
 
+type tableBucketExecuteFunc func(ctx context.Context, op string, req, resp interface{}) error
+
 type swadminTableBucketAdmin struct {
-	sa  *swadmin.SeaweedAdmin
-	log logr.Logger
+	sa      *swadmin.SeaweedAdmin
+	log     logr.Logger
+	execute tableBucketExecuteFunc
 }
 
 // NewSwadminTableBucketAdmin returns a TableBucketAdmin backed by the
@@ -67,7 +76,10 @@ func tableBucketARN(name string) (string, error) {
 	return s3tables.BuildBucketARN("", s3tables.DefaultAccountID, name)
 }
 
-func (a *swadminTableBucketAdmin) execute(ctx context.Context, op string, req, resp interface{}) error {
+func (a *swadminTableBucketAdmin) run(ctx context.Context, op string, req, resp interface{}) error {
+	if a.execute != nil {
+		return a.execute(ctx, op, req, resp)
+	}
 	return a.sa.ExecuteS3TablesOperation(ctx, op, req, resp)
 }
 
@@ -82,7 +94,7 @@ func (a *swadminTableBucketAdmin) GetTableBucket(ctx context.Context, name strin
 		return nil, err
 	}
 	var resp s3tables.GetTableBucketResponse
-	err = a.execute(ctx, "GetTableBucket", &s3tables.GetTableBucketRequest{TableBucketARN: arn}, &resp)
+	err = a.run(ctx, "GetTableBucket", &s3tables.GetTableBucketRequest{TableBucketARN: arn}, &resp)
 	if err == nil {
 		if resp.Format != "" && resp.Format != s3tables.FormatIceberg {
 			return nil, fmt.Errorf("%w: %s", ErrTableBucketFormat, resp.Format)
@@ -95,12 +107,16 @@ func (a *swadminTableBucketAdmin) GetTableBucket(ctx context.Context, name strin
 	return nil, err
 }
 
-func (a *swadminTableBucketAdmin) CreateTableBucket(ctx context.Context, name string) (string, error) {
+func (a *swadminTableBucketAdmin) CreateTableBucket(ctx context.Context, name, ownerUID string) (string, error) {
 	var resp s3tables.CreateTableBucketResponse
-	err := a.execute(ctx, "CreateTableBucket", &s3tables.CreateTableBucketRequest{
+	req := &s3tables.CreateTableBucketRequest{
 		Name:   name,
 		Format: s3tables.FormatIceberg,
-	}, &resp)
+	}
+	if ownerUID != "" {
+		req.Tags = map[string]string{TableBucketOwnerUIDTag: ownerUID}
+	}
+	err := a.run(ctx, "CreateTableBucket", req, &resp)
 	if err == nil {
 		return resp.ARN, nil
 	}
@@ -117,12 +133,31 @@ func (a *swadminTableBucketAdmin) CreateTableBucket(ctx context.Context, name st
 	return "", err
 }
 
+func (a *swadminTableBucketAdmin) ListTableBucketTags(ctx context.Context, name string) (map[string]string, error) {
+	arn, err := tableBucketARN(name)
+	if err != nil {
+		return nil, err
+	}
+	var resp s3tables.ListTagsForResourceResponse
+	err = a.run(ctx, "ListTagsForResource", &s3tables.ListTagsForResourceRequest{ResourceARN: arn}, &resp)
+	if err == nil {
+		if resp.Tags == nil {
+			return map[string]string{}, nil
+		}
+		return resp.Tags, nil
+	}
+	if isS3TablesCode(err, s3tables.ErrCodeNoSuchBucket) || isS3TablesCode(err, s3tables.ErrCodeNotFoundException) {
+		return nil, ErrTableBucketNotFound
+	}
+	return nil, err
+}
+
 func (a *swadminTableBucketAdmin) DeleteTableBucket(ctx context.Context, name string) error {
 	arn, err := tableBucketARN(name)
 	if err != nil {
 		return err
 	}
-	err = a.execute(ctx, "DeleteTableBucket", &s3tables.DeleteTableBucketRequest{TableBucketARN: arn}, nil)
+	err = a.run(ctx, "DeleteTableBucket", &s3tables.DeleteTableBucketRequest{TableBucketARN: arn}, nil)
 	if err == nil {
 		return nil
 	}

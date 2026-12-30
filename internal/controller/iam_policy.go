@@ -373,14 +373,17 @@ var (
 	tableBucketWriteCatalogActions = []string{
 		"s3tables:CreateNamespace",
 		"s3tables:DeleteNamespace",
+		"s3tables:UpdateNamespace",
 		"s3tables:CreateTable",
 		"s3tables:UpdateTable",
 		"s3tables:DeleteTable",
 		"s3tables:RenameTable",
 		"s3tables:PutTableData",
+		"s3tables:UpdateTableMetadataLocation",
 		"s3tables:CreateView",
 		"s3tables:UpdateView",
 		"s3tables:DeleteView",
+		"s3tables:RenameView",
 	}
 	tableBucketReadObjectActions = []string{
 		"s3:ListBucket",

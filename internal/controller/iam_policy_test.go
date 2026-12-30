@@ -113,6 +113,18 @@ func TestBuildPolicyDocument_TableBucketAccess(t *testing.T) {
 	if !foundPut {
 		t.Fatalf("read-write object actions missing PutObject: %v", doc.Statement[3].Action)
 	}
+	for _, want := range []string{"s3tables:UpdateNamespace", "s3tables:RenameView", "s3tables:UpdateTableMetadataLocation"} {
+		found := false
+		for _, a := range doc.Statement[2].Action {
+			if a == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("read-write catalog actions missing %s: %v", want, doc.Statement[2].Action)
+		}
+	}
 	for _, a := range doc.Statement[1].Action {
 		if a == "s3:PutObject" {
 			t.Fatal("read-only grant included PutObject")

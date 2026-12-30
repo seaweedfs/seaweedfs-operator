@@ -19,6 +19,9 @@ spec:
       kind: Bucket
       namespace: app-team
     - group: seaweed.seaweedfs.com
+      kind: TableBucket
+      namespace: app-team
+    - group: seaweed.seaweedfs.com
       kind: S3Identity
       namespace: app-team
     - group: seaweed.seaweedfs.com

@@ -139,6 +139,7 @@ rules:
   - seaweedbackups
   - seaweedrestores
   - seaweeds
+  - tablebuckets
   verbs:
   - create
   - delete
@@ -163,6 +164,7 @@ rules:
   - seaweedbackups/finalizers
   - seaweedrestores/finalizers
   - seaweeds/finalizers
+  - tablebuckets/finalizers
   verbs:
   - update
 - apiGroups:
@@ -181,6 +183,7 @@ rules:
   - seaweedbackups/status
   - seaweedrestores/status
   - seaweeds/status
+  - tablebuckets/status
   verbs:
   - get
   - patch

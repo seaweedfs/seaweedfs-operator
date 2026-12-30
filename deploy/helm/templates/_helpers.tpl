@@ -348,6 +348,7 @@ leader-election lease has its own Role in the release namespace.
   - bucketlifecyclepolicies
   - bucketnotifications
   - buckets
+  - tablebuckets
   - s3credentials
   - s3identities
   - s3oidcproviders
@@ -372,6 +373,7 @@ leader-election lease has its own Role in the release namespace.
   - bucketlifecyclepolicies/finalizers
   - bucketnotifications/finalizers
   - buckets/finalizers
+  - tablebuckets/finalizers
   - s3credentials/finalizers
   - s3identities/finalizers
   - s3oidcproviders/finalizers
@@ -390,6 +392,7 @@ leader-election lease has its own Role in the release namespace.
   - bucketlifecyclepolicies/status
   - bucketnotifications/status
   - buckets/status
+  - tablebuckets/status
   - s3credentials/status
   - s3identities/status
   - s3oidcproviders/status

@@ -2,6 +2,7 @@
 resources:
 - seaweed_v1_seaweed.yaml
 - seaweed_v1_bucket.yaml
+- seaweed_v1_tablebucket.yaml
 - seaweed_v1_bucket_full.yaml
 - seaweed_v1_bucket_objectlock.yaml
 - seaweed_v1_bucket_cross_namespace.yaml

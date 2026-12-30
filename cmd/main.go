@@ -195,6 +195,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err = (&controller.TableBucketReconciler{
+		Client:         mgr.GetClient(),
+		Log:            ctrl.Log.WithName("controller").WithName("TableBucket"),
+		Scheme:         mgr.GetScheme(),
+		Recorder:       mgr.GetEventRecorderFor("tablebucket-controller"),
+		ResyncInterval: bucketResyncInterval,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "TableBucket")
+		os.Exit(1)
+	}
+
 	if err = (&controller.BucketLifecyclePolicyReconciler{
 		Client:         mgr.GetClient(),
 		Log:            ctrl.Log.WithName("controller").WithName("BucketLifecyclePolicy"),

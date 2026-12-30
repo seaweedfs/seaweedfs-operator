@@ -18,13 +18,13 @@ spec:
       enabled: true
     iceberg:
       enabled: true
-  s3:
-    replicas: 1
 ```
 
 The operator publishes the catalog on the `<cluster>-filer` Service (port
-8181 by default) and the S3 API on `<cluster>-s3` (or on the filer Service
-when the deprecated embedded S3 path is used).
+8181 by default) and the S3 API on the same Service (port 8333).
+`spec.filer.s3.enabled` cannot be combined with a standalone `spec.s3`
+gateway. With `spec.s3`, status publishes the `<cluster>-s3` endpoint but no
+catalog endpoint.
 
 ## Create a table bucket
 
@@ -128,6 +128,6 @@ maintenance configuration is empty).
   `spec.filer.iceberg` is enabled and `spec.filer.s3.enabled` starts the
   filer's embedded S3 server. The table bucket can still be created
   before that; the resource stays Pending with `CatalogAvailable=False`.
-- Standalone `spec.s3` gateways are not given an Iceberg listener by this
-  operator; enable the catalog on the filer.
+- The Service of a standalone `spec.s3` gateway does not expose a catalog
+  port, so a `TableBucket` on a cluster that uses `spec.s3` stays Pending.
 - `reclaimPolicy: Delete` does not drop tables for you.

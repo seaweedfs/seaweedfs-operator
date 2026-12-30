@@ -42,6 +42,8 @@ const (
 // never create, modify, or delete the bucket.
 //
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.seaweedRef) || self.seaweedRef == oldSelf.seaweedRef",message="seaweedRef is immutable"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.name) || has(self.name)",message="table bucket name cannot be removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(self.name) || (!self.name.startsWith('aws') && !self.name.startsWith('xn--') && !self.name.startsWith('sthree-') && !self.name.startsWith('amzn-s3-demo-') && !self.name.endsWith('-s3alias') && !self.name.endsWith('--ol-s3') && !self.name.endsWith('--x-s3') && !self.name.endsWith('--table-s3'))",message="table bucket name uses a reserved SeaweedFS prefix or suffix"
 type TableBucketSpec struct {
 	// SeaweedRef points at the Seaweed CR that hosts this table bucket.
 	// Immutable; moving a table bucket between clusters is not supported.
@@ -144,6 +146,7 @@ type TableBucketStatus struct {
 // +kubebuilder:printcolumn:name="Catalog",type=string,JSONPath=`.status.catalogEndpoint`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="has(self.spec.name) || self.metadata.name.matches('^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$')",message="when spec.name is unset, metadata.name must satisfy the table bucket naming rules (3-63 chars, lowercase alnum/hyphen)"
+// +kubebuilder:validation:XValidation:rule="has(self.spec.name) || (!self.metadata.name.startsWith('aws') && !self.metadata.name.startsWith('xn--') && !self.metadata.name.startsWith('sthree-') && !self.metadata.name.startsWith('amzn-s3-demo-') && !self.metadata.name.endsWith('-s3alias') && !self.metadata.name.endsWith('--ol-s3') && !self.metadata.name.endsWith('--x-s3') && !self.metadata.name.endsWith('--table-s3'))",message="when spec.name is unset, metadata.name must not use a reserved SeaweedFS prefix or suffix"
 
 // TableBucket provisions an Iceberg table bucket on a Seaweed cluster.
 //

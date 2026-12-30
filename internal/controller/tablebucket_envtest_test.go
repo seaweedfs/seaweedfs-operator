@@ -54,4 +54,29 @@ func TestTableBucketAdmission(t *testing.T) {
 	if err := cli.Create(ctx, bad); !apierrors.IsInvalid(err) {
 		t.Fatalf("invalid metadata.name accepted: %v", err)
 	}
+
+	reserved := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{Name: "aws-analytics", Namespace: ns},
+		Spec: seaweedv1.TableBucketSpec{
+			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake"},
+		},
+	}
+	if err := cli.Create(ctx, reserved); !apierrors.IsInvalid(err) {
+		t.Fatalf("reserved metadata.name accepted: %v", err)
+	}
+
+	named := &seaweedv1.TableBucket{
+		ObjectMeta: metav1.ObjectMeta{Name: "analytics-named", Namespace: ns},
+		Spec: seaweedv1.TableBucketSpec{
+			SeaweedRef: seaweedv1.SeaweedReference{Name: "lake"},
+			Name:       "warehouse",
+		},
+	}
+	if err := cli.Create(ctx, named); err != nil {
+		t.Fatal(err)
+	}
+	named.Spec.Name = ""
+	if err := cli.Update(ctx, named); !apierrors.IsInvalid(err) {
+		t.Fatalf("removing spec.name accepted: %v", err)
+	}
 }

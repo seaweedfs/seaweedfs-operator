@@ -2,6 +2,21 @@ apiVersion: v1
 entries:
   seaweedfs-operator:
   - apiVersion: v2
+    appVersion: 1.0.52
+    created: "2026-12-31T08:22:44.847439699Z"
+    description: A Helm chart for the seaweedfs-operator
+    digest: 74a801ac1cc4123d281175d381041e4f210ebd77fa6852d9980d495141340987
+    maintainers:
+    - name: chrislusf
+      url: https://github.com/chrislusf
+    name: seaweedfs-operator
+    sources:
+    - https://github.com/seaweedfs/seaweedfs-operator
+    type: application
+    urls:
+    - https://github.com/seaweedfs/seaweedfs-operator/releases/download/seaweedfs-operator-0.2.5/seaweedfs-operator-0.2.5.tgz
+    version: 0.2.5
+  - apiVersion: v2
     appVersion: 1.0.51
     created: "2026-12-21T06:32:07.520583243Z"
     description: A Helm chart for the seaweedfs-operator
@@ -644,4 +659,4 @@ entries:
     urls:
     - https://seaweedfs.github.io/seaweedfs-operator/helm/seaweedfs-operator-0.0.2.tgz
     version: 0.0.2
-generated: "2026-12-21T06:32:07.518537366Z"
+generated: "2026-12-31T08:22:44.844582597Z"
